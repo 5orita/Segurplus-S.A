@@ -1,0 +1,6 @@
+{
+  "name": "Segurplus — Plataforma de Seguros",
+  "description": "Plataforma integral para corredores de seguros: CRM de clientes y prospectos, ficha 360°, gestión de renovaciones y analítica de campañas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
