@@ -3,13 +3,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActionModals, ActiveModal } from './components/ActionModals';
 import { CampanasScreen } from './components/CampanasScreen';
 import { ClientesScreen } from './components/ClientesScreen';
 import { DashboardScreen } from './components/DashboardScreen';
 import { FichaClienteScreen } from './components/FichaClienteScreen';
 import { LayoutShell } from './components/LayoutShell';
+import { QuickClientSearchModal } from './components/QuickClientSearchModal';
 import { RenovacionesScreen } from './components/RenovacionesScreen';
 import {
   INITIAL_AGENDA_EVENTS,
@@ -54,7 +55,19 @@ export default function App() {
   );
 
   const [modal, setModal] = useState<ActiveModal>(null);
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handleGlobalShortcut = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setQuickSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleGlobalShortcut);
+    return () => window.removeEventListener('keydown', handleGlobalShortcut);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
@@ -184,6 +197,7 @@ export default function App() {
           setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
         }
         onOpenSupport={() => setModal({ type: 'support' })}
+        onOpenQuickSearch={() => setQuickSearchOpen(true)}
       >
         {activeScreen === 'dashboard' && (
           <DashboardScreen
@@ -196,6 +210,7 @@ export default function App() {
               setModal({ type: 'new-client', defaultStatus: 'prospecto' })
             }
             onOpenNewPolicy={() => setModal({ type: 'new-policy' })}
+            onOpenQuickSearch={() => setQuickSearchOpen(true)}
             onOpenSchedule={() => setModal({ type: 'schedule' })}
             onOpenOperativeAccess={(section) =>
               setModal({ type: 'operative', section })
@@ -283,6 +298,21 @@ export default function App() {
         onAddAutomation={(rule) => setAutomations((prev) => [rule, ...prev])}
         onLogChannelInteraction={handleLogChannelInteraction}
         onNotify={showToast}
+      />
+
+      <QuickClientSearchModal
+        open={quickSearchOpen}
+        clients={clients}
+        onClose={() => setQuickSearchOpen(false)}
+        onSelectClient={(id, screen = 'ficha') => handleNavigate(screen, id)}
+        onQuickCall={(client) =>
+          setModal({
+            type: 'channel',
+            channel: 'Llamada VoIP',
+            contactName: client.name,
+            clientId: client.id,
+          })
+        }
       />
 
       {toastMessage && (

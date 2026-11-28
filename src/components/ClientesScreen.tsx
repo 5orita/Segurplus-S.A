@@ -6,6 +6,11 @@ import {
   NavScreen,
   RamoType,
 } from '../types/segurplus';
+import {
+  normalizeText,
+  SearchCriterion,
+  searchClientsByQuery,
+} from '../utils/clientSearch';
 import { ClientAvatar } from './ClientAvatar';
 
 interface ClientesScreenProps {
@@ -33,6 +38,8 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
 }) => {
   const [statusFilter, setStatusFilter] = useState<'all' | ClientStatus>('all');
   const [ramoFilter, setRamoFilter] = useState<'all' | RamoType>('all');
+  const [searchCriterion, setSearchCriterion] =
+    useState<SearchCriterion>('all');
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<
     'priority' | 'score' | 'premium' | 'alpha'
@@ -53,23 +60,30 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
   }, [clients]);
 
   const filteredClients = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const trimmed = query.trim();
+    const matchedIds = trimmed
+      ? new Set(
+          searchClientsByQuery(clients, trimmed, searchCriterion).map(
+            (m) => m.client.id
+          )
+        )
+      : null;
+
+    const qNorm = normalizeText(trimmed);
+
     const list = clients.filter((c) => {
       const matchesStatus =
         statusFilter === 'all' || c.status === statusFilter;
       const matchesRamo = ramoFilter === 'all' || c.ramo === ramoFilter;
       const matchesQuery =
-        !q ||
-        c.name.toLowerCase().includes(q) ||
-        c.taxId.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.entityType.toLowerCase().includes(q) ||
-        c.ramo.toLowerCase().includes(q) ||
-        c.policies.some(
-          (p) =>
-            p.policyNumber.toLowerCase().includes(q) ||
-            p.insurer.toLowerCase().includes(q)
-        );
+        !trimmed ||
+        Boolean(matchedIds?.has(c.id)) ||
+        (searchCriterion === 'all' &&
+          (normalizeText(c.email).includes(qNorm) ||
+            normalizeText(c.ramo).includes(qNorm) ||
+            c.policies.some((p) =>
+              normalizeText(p.insurer).includes(qNorm)
+            )));
       return matchesStatus && matchesRamo && matchesQuery;
     });
 
@@ -84,7 +98,7 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
       };
       return order[a.status] - order[b.status];
     });
-  }, [clients, statusFilter, ramoFilter, query, sortBy]);
+  }, [clients, statusFilter, ramoFilter, searchCriterion, query, sortBy]);
 
   const totalPages = Math.max(1, Math.ceil(filteredClients.length / pageSize));
   const safePage = Math.min(currentPage, totalPages);
@@ -135,6 +149,7 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
   const resetFilters = () => {
     setStatusFilter('all');
     setRamoFilter('all');
+    setSearchCriterion('all');
     setQuery('');
     setCurrentPage(1);
   };
@@ -353,31 +368,64 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
               })}
             </div>
 
-            <div className="relative flex-1 max-w-xl">
-              <span className="material-symbols-outlined absolute left-3.5 top-2.5 text-on-surface-variant text-[20px]">
-                filter_alt
-              </span>
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value);
-                  setCurrentPage(1);
-                }}
-                placeholder="Filtrar por nombre, DNI, póliza, aseguradora o contacto..."
-                className="w-full h-10 pl-11 pr-10 bg-surface-container-low rounded-xl text-[13px] text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-secondary/40 transition-all"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="absolute right-3 top-2.5 text-on-surface-variant hover:text-on-surface cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    close
-                  </span>
-                </button>
-              )}
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-2xl">
+              <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-xl shrink-0">
+                {(
+                  [
+                    { id: 'all', label: 'Todos' },
+                    { id: 'rut', label: 'RUT' },
+                    { id: 'nombre', label: 'Nombre' },
+                    { id: 'poliza', label: 'N° Póliza' },
+                  ] as const
+                ).map((crit) => {
+                  const active = searchCriterion === crit.id;
+                  return (
+                    <button
+                      key={crit.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchCriterion(crit.id);
+                        setCurrentPage(1);
+                      }}
+                      className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-primary-container text-on-primary shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {crit.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="relative flex-1">
+                <span className="material-symbols-outlined absolute left-3.5 top-2.5 text-on-surface-variant text-[20px]">
+                  search
+                </span>
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Buscar por RUT (con o sin puntos), nombre o N° de póliza..."
+                  className="w-full h-10 pl-11 pr-10 bg-surface-container-low rounded-xl text-[13px] text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-secondary/40 transition-all"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    aria-label="Limpiar búsqueda"
+                    className="absolute right-3 top-2.5 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      close
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -499,7 +547,7 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
                             </span>
                           </button>
                           <span className="font-code-num text-[12px] text-on-surface-variant">
-                            ID: {c.taxId} · {c.entityType}
+                            RUT / ID: {c.taxId} · {c.entityType}
                           </span>
                           <span className="text-[11px] text-on-surface-variant mt-0.5">
                             {c.phone} · {c.email}

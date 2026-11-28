@@ -15,6 +15,7 @@ interface DashboardScreenProps {
   onOpenQuote: () => void;
   onOpenNewProspect: () => void;
   onOpenNewPolicy: () => void;
+  onOpenQuickSearch: () => void;
   onOpenSchedule: () => void;
   onOpenOperativeAccess: (
     type: 'endosos' | 'siniestro' | 'cobranza' | 'aseguradoras'
@@ -103,6 +104,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   onOpenQuote,
   onOpenNewProspect,
   onOpenNewPolicy,
+  onOpenQuickSearch,
   onOpenSchedule,
   onOpenOperativeAccess,
   onOpenCampaignKit,
@@ -226,6 +228,16 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenQuickSearch}
+            className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-secondary-fixed/45 text-primary hover:bg-secondary-fixed/75 transition-colors text-[13px] font-semibold shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px] text-secondary">
+              person_search
+            </span>
+            <span>Buscar Cliente</span>
+          </button>
           <button
             type="button"
             onClick={onOpenQuote}

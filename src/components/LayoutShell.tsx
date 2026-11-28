@@ -5,6 +5,10 @@ import {
   NotificationItem,
   PeriodFilter,
 } from '../types/segurplus';
+import {
+  SearchCriterion,
+  searchClientsByQuery,
+} from '../utils/clientSearch';
 import { ClientAvatar } from './ClientAvatar';
 
 interface LayoutShellProps {
@@ -16,6 +20,7 @@ interface LayoutShellProps {
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
   onOpenSupport: () => void;
+  onOpenQuickSearch: () => void;
   children: React.ReactNode;
 }
 
@@ -27,6 +32,13 @@ const NAV_ITEMS: { id: NavScreen; label: string; icon: string }[] = [
   { id: 'campanas', label: 'Campañas y Analítica', icon: 'insights' },
 ];
 
+const INLINE_CRITERIA: { id: SearchCriterion; label: string }[] = [
+  { id: 'all', label: 'Todos' },
+  { id: 'rut', label: 'RUT' },
+  { id: 'nombre', label: 'Nombre' },
+  { id: 'poliza', label: 'N° Póliza' },
+];
+
 export const LayoutShell: React.FC<LayoutShellProps> = ({
   activeScreen,
   onNavigate,
@@ -36,13 +48,18 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   notifications,
   onMarkAllRead,
   onOpenSupport,
+  onOpenQuickSearch,
   children,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [globalQuery, setGlobalQuery] = useState('');
+  const [inlineCriterion, setInlineCriterion] =
+    useState<SearchCriterion>('all');
+  const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -59,22 +76,56 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   }, []);
 
   const searchResults = useMemo(() => {
-    const q = globalQuery.trim().toLowerCase();
-    if (!q) return [];
-    return clients.filter(
-      (c) =>
-        c.name.toLowerCase().includes(q) ||
-        c.taxId.toLowerCase().includes(q) ||
-        c.code.toLowerCase().includes(q) ||
-        c.email.toLowerCase().includes(q) ||
-        c.policies.some(
-          (p) =>
-            p.policyNumber.toLowerCase().includes(q) ||
-            p.insurer.toLowerCase().includes(q) ||
-            p.name.toLowerCase().includes(q)
-        )
-    );
-  }, [clients, globalQuery]);
+    if (!globalQuery.trim()) {
+      return clients.slice(0, 4).map((client) => ({
+        client,
+        matchType: 'Nombre' as const,
+        matchDetail: client.taxId,
+      }));
+    }
+    return searchClientsByQuery(clients, globalQuery, inlineCriterion);
+  }, [clients, globalQuery, inlineCriterion]);
+
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [globalQuery, inlineCriterion]);
+
+  const handleSelectSearchResult = (clientId: string) => {
+    onNavigate('ficha', clientId);
+    setSearchOpen(false);
+    setGlobalQuery('');
+  };
+
+  const handleHeaderSearchKeyDown = (
+    e: React.KeyboardEvent<HTMLInputElement>
+  ) => {
+    if (e.key === 'Escape') {
+      setSearchOpen(false);
+      searchInputRef.current?.blur();
+      return;
+    }
+    if (!searchOpen) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        searchResults.length === 0 ? 0 : (prev + 1) % searchResults.length
+      );
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setHighlightedIndex((prev) =>
+        searchResults.length === 0
+          ? 0
+          : (prev - 1 + searchResults.length) % searchResults.length
+      );
+      return;
+    }
+    if (e.key === 'Enter' && searchResults[highlightedIndex]) {
+      e.preventDefault();
+      handleSelectSearchResult(searchResults[highlightedIndex].client.id);
+    }
+  };
 
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -118,6 +169,28 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               </span>
             </div>
           </button>
+
+          {/* 1-Click Fast Client Lookup Trigger */}
+          <div className="px-4 pt-1 pb-3">
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenQuickSearch();
+              }}
+              className="w-full px-3 py-2.5 rounded-xl bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary transition-colors flex items-center justify-between gap-2 cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-[13px] font-bold whitespace-nowrap">
+                <span className="material-symbols-outlined text-[18px] text-secondary">
+                  person_search
+                </span>
+                <span>Búsqueda Rápida</span>
+              </span>
+              <kbd className="font-code-num text-[10px] font-semibold text-secondary bg-surface-container-lowest px-1.5 py-0.5 rounded shadow-2xs">
+                ⌘K
+              </kbd>
+            </button>
+          </div>
 
           <div className="px-4 py-2">
             <span className="text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase px-2">
@@ -182,7 +255,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       <div className="lg:pl-64 flex flex-col min-h-screen">
         {/* Top Fixed Header */}
         <header className="fixed top-0 left-0 lg:left-64 right-0 h-16 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.04)] z-40 px-4 lg:px-6 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 flex-1 max-w-lg" ref={searchRef}>
+          <div className="flex items-center gap-3 flex-1 max-w-xl" ref={searchRef}>
             <button
               type="button"
               onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -197,79 +270,143 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 search
               </span>
               <input
+                ref={searchInputRef}
                 type="text"
                 value={globalQuery}
                 onFocus={() => setSearchOpen(true)}
+                onKeyDown={handleHeaderSearchKeyDown}
                 onChange={(e) => {
                   setGlobalQuery(e.target.value);
                   setSearchOpen(true);
                 }}
-                placeholder="Buscar póliza, cliente, siniestro o cédula..."
-                className="w-full h-10 pl-10 pr-8 bg-surface-container-low rounded-lg text-[13px] text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-secondary/30 transition-all"
+                placeholder="Buscar cliente por RUT, nombre o N° de póliza..."
+                className="w-full h-10 pl-10 pr-24 bg-surface-container-low rounded-lg text-[13px] text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:ring-2 focus:ring-secondary/30 transition-all"
               />
-              {globalQuery && (
+              <div className="absolute right-2 top-1.5 flex items-center gap-1">
+                {globalQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGlobalQuery('');
+                      searchInputRef.current?.focus();
+                    }}
+                    className="w-7 h-7 flex items-center justify-center text-on-surface-variant hover:text-on-surface cursor-pointer"
+                    aria-label="Limpiar búsqueda"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">
+                      close
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setGlobalQuery('')}
-                  className="absolute right-2.5 top-2.5 text-on-surface-variant hover:text-on-surface"
-                  aria-label="Limpiar búsqueda"
+                  onClick={() => {
+                    setSearchOpen(false);
+                    onOpenQuickSearch();
+                  }}
+                  title="Abrir búsqueda rápida (Ctrl+K / ⌘K)"
+                  className="h-7 px-2 rounded-md bg-surface-container-lowest hover:bg-surface-container text-[11px] font-code-num font-semibold text-secondary shadow-2xs cursor-pointer whitespace-nowrap"
                 >
-                  <span className="material-symbols-outlined text-[18px]">
-                    close
-                  </span>
+                  ⌘K
                 </button>
-              )}
+              </div>
 
-              {/* Search Instant Results Dropdown */}
-              {searchOpen && globalQuery.trim().length > 0 && (
-                <div className="absolute left-0 right-0 top-12 bg-surface-container-lowest rounded-xl shadow-lg border border-surface-container overflow-hidden z-50">
-                  <div className="px-3 py-2 bg-surface-container-low text-[11px] font-semibold text-on-surface-variant uppercase tracking-wider flex items-center justify-between">
-                    <span>Resultados en Cartera ({searchResults.length})</span>
+              {/* Search Instant Results Dropdown (<= 2 steps) */}
+              {searchOpen && (
+                <div className="absolute left-0 right-0 top-12 bg-surface-container-lowest rounded-xl shadow-xl border border-surface-container overflow-hidden z-50">
+                  <div className="px-3 py-2 bg-surface-container-low flex flex-wrap items-center justify-between gap-2 border-b border-surface-container">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {INLINE_CRITERIA.map((crit) => {
+                        const active = inlineCriterion === crit.id;
+                        return (
+                          <button
+                            key={crit.id}
+                            type="button"
+                            onClick={() => {
+                              setInlineCriterion(crit.id);
+                              searchInputRef.current?.focus();
+                            }}
+                            className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                              active
+                                ? 'bg-primary-container text-on-primary'
+                                : 'bg-surface-container-lowest text-on-surface-variant hover:text-on-surface'
+                            }`}
+                          >
+                            {crit.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
                         onNavigate('clientes');
                         setSearchOpen(false);
                       }}
-                      className="text-secondary hover:underline lowercase font-medium"
+                      className="text-[11px] text-secondary hover:underline font-semibold whitespace-nowrap cursor-pointer"
                     >
-                      ver directorio
+                      Ver directorio
                     </button>
                   </div>
+
+                  <div className="px-3 py-1.5 bg-surface-container-low/40 text-[11px] font-semibold text-on-surface-variant flex items-center justify-between">
+                    <span>
+                      {globalQuery.trim()
+                        ? `Coincidencias (${searchResults.length})`
+                        : 'Acceso inmediato · Clientes recientes'}
+                    </span>
+                    <span className="hidden sm:inline text-[10px]">
+                      Enter para abrir ficha
+                    </span>
+                  </div>
+
                   {searchResults.length === 0 ? (
                     <div className="p-4 text-[13px] text-on-surface-variant text-center">
-                      No se encontraron pólizas o clientes para "{globalQuery}".
+                      No se encontraron clientes para "{globalQuery}".
                     </div>
                   ) : (
                     <div className="divide-y divide-surface-container-low max-h-72 overflow-y-auto">
-                      {searchResults.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => {
-                            onNavigate('ficha', c.id);
-                            setSearchOpen(false);
-                            setGlobalQuery('');
-                          }}
-                          className="w-full px-3.5 py-2.5 flex items-center justify-between hover:bg-surface-container-low/70 transition-colors text-left cursor-pointer"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <ClientAvatar client={c} size="sm" />
-                            <div className="min-w-0">
-                              <p className="text-[13px] font-semibold text-primary truncate">
-                                {c.name}
-                              </p>
-                              <p className="text-[11px] text-on-surface-variant truncate font-code-num">
-                                {c.taxId} ·{' '}
-                                {c.policies[0]?.policyNumber || c.ramo}
-                              </p>
+                      {searchResults.map(({ client: c, matchType, matchDetail }, idx) => {
+                        const isHighlighted = idx === highlightedIndex;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onMouseEnter={() => setHighlightedIndex(idx)}
+                            onClick={() => handleSelectSearchResult(c.id)}
+                            className={`w-full px-3.5 py-2.5 flex items-center justify-between transition-colors text-left cursor-pointer ${
+                              isHighlighted
+                                ? 'bg-surface-container-low'
+                                : 'hover:bg-surface-container-low/70'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <ClientAvatar client={c} size="sm" />
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <p className="text-[13px] font-semibold text-primary truncate">
+                                    {c.name}
+                                  </p>
+                                  {globalQuery.trim() && (
+                                    <span className="text-[10px] font-semibold text-secondary">
+                                      · {matchType}: {matchDetail}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11px] text-on-surface-variant truncate font-code-num">
+                                  RUT {c.taxId} ·{' '}
+                                  {c.policies
+                                    .map((p) => p.policyNumber)
+                                    .join(', ') || c.ramo}
+                                </p>
+                              </div>
                             </div>
-                          </div>
-                          <span className="text-[11px] font-semibold text-secondary shrink-0 ml-2">
-                            Ver Ficha
-                          </span>
-                        </button>
-                      ))}
+                            <span className="text-[11px] font-semibold text-secondary shrink-0 ml-2">
+                              Abrir Ficha
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>
