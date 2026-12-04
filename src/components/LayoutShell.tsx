@@ -4,6 +4,7 @@ import {
   NavScreen,
   NotificationItem,
   PeriodFilter,
+  UrgencyBucket,
 } from '../types/segurplus';
 import {
   SearchCriterion,
@@ -19,6 +20,8 @@ interface LayoutShellProps {
   clients: ClientRecord[];
   notifications: NotificationItem[];
   onMarkAllRead: () => void;
+  onAttendNotification: (notificationId: string) => void;
+  onOpenAuditModal: () => void;
   onOpenSupport: () => void;
   onOpenQuickSearch: () => void;
   children: React.ReactNode;
@@ -47,6 +50,8 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   clients,
   notifications,
   onMarkAllRead,
+  onAttendNotification,
+  onOpenAuditModal,
   onOpenSupport,
   onOpenQuickSearch,
   children,
@@ -450,50 +455,163 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 top-11 w-80 bg-surface-container-lowest rounded-xl shadow-lg border border-surface-container overflow-hidden z-50">
-                  <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between">
-                    <span className="text-[12px] font-bold text-primary">
-                      Alertas &amp; Recordatorios ({unreadCount})
-                    </span>
-                    {unreadCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={onMarkAllRead}
-                        className="text-[11px] font-semibold text-secondary hover:underline"
-                      >
-                        Marcar leídas
-                      </button>
+                <div className="absolute right-0 top-11 w-96 max-w-[92vw] bg-surface-container-lowest rounded-xl shadow-xl border border-surface-container overflow-hidden z-50">
+                  <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
+                    <div>
+                      <span className="text-[12px] font-bold text-primary block">
+                        Alertas al Iniciar Sesión · PB-02 ({unreadCount})
+                      </span>
+                      <span className="text-[10px] text-on-surface-variant">
+                        Agrupadas por urgencia (7, 15 y 30 días)
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {unreadCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={onMarkAllRead}
+                          className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
+                        >
+                          Marcar leídas
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="max-h-96 overflow-y-auto divide-y divide-surface-container">
+                    {(
+                      [
+                        {
+                          bucket: '7d' as UrgencyBucket,
+                          label: 'Críticas · ≤ 7 días',
+                          tone: 'text-error',
+                        },
+                        {
+                          bucket: '15d' as UrgencyBucket,
+                          label: 'Seguimiento · 15 días',
+                          tone: 'text-secondary',
+                        },
+                        {
+                          bucket: '30d' as UrgencyBucket,
+                          label: 'Preventivas · 30 días',
+                          tone: 'text-on-tertiary-container',
+                        },
+                      ] as const
+                    ).map((grp) => {
+                      const items = notifications.filter(
+                        (n) => n.urgencyBucket === grp.bucket
+                      );
+                      if (items.length === 0) return null;
+                      return (
+                        <div key={grp.bucket} className="flex flex-col">
+                          <div className="px-4 py-1.5 bg-surface-container-low/60 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider">
+                            <span className={grp.tone}>{grp.label}</span>
+                            <span className="font-code-num text-on-surface-variant">
+                              {items.length}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-surface-container-low">
+                            {items.map((n) => (
+                              <div
+                                key={n.id}
+                                className={`px-4 py-2.5 flex flex-col gap-1.5 ${
+                                  n.unread ? 'bg-secondary-fixed/10' : ''
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onNavigate(n.targetScreen, n.clientId);
+                                      setNotifOpen(false);
+                                    }}
+                                    className="text-[12px] font-semibold text-primary hover:text-secondary text-left cursor-pointer"
+                                  >
+                                    {n.title}
+                                  </button>
+                                  <span className="text-[10px] font-code-num text-on-surface-variant shrink-0">
+                                    {n.attended ? 'Atendida' : n.time}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-on-surface-variant">
+                                  {n.detail}
+                                </p>
+                                <div className="flex items-center justify-between gap-2 pt-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onNavigate('ficha', n.clientId);
+                                      setNotifOpen(false);
+                                    }}
+                                    className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
+                                  >
+                                    Abrir Ficha
+                                  </button>
+                                  {!n.attended ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onAttendNotification(n.id)}
+                                      className="px-2.5 py-1 rounded bg-primary-container text-on-primary text-[10px] font-semibold hover:bg-primary cursor-pointer"
+                                    >
+                                      Atender &amp; Log
+                                    </button>
+                                  ) : (
+                                    <span className="text-[10px] font-semibold text-on-tertiary-container">
+                                      Log registrado
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {notifications.filter((n) => !n.urgencyBucket).length > 0 && (
+                      <div className="divide-y divide-surface-container-low">
+                        {notifications
+                          .filter((n) => !n.urgencyBucket)
+                          .map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                onNavigate(n.targetScreen, n.clientId);
+                                setNotifOpen(false);
+                              }}
+                              className="w-full px-4 py-2.5 text-left hover:bg-surface-container-low/60 transition-colors cursor-pointer"
+                            >
+                              <p className="text-[12px] font-semibold text-primary">
+                                {n.title}
+                              </p>
+                              <p className="text-[11px] text-on-surface-variant mt-0.5">
+                                {n.detail}
+                              </p>
+                            </button>
+                          ))}
+                      </div>
                     )}
                   </div>
-                  <div className="divide-y divide-surface-container-low max-h-80 overflow-y-auto">
-                    {notifications.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        onClick={() => {
-                          onNavigate(n.targetScreen, n.clientId);
-                          setNotifOpen(false);
-                        }}
-                        className={`w-full px-4 py-3 text-left hover:bg-surface-container-low/60 transition-colors cursor-pointer ${
-                          n.unread ? 'bg-secondary-fixed/15' : ''
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <p className="text-[12px] font-semibold text-primary">
-                            {n.title}
-                          </p>
-                          {n.unread && (
-                            <span className="w-2 h-2 rounded-full bg-error shrink-0 mt-1" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-on-surface-variant mt-0.5">
-                          {n.detail}
-                        </p>
-                        <span className="text-[10px] text-secondary font-medium mt-1 block">
-                          {n.time}
-                        </span>
-                      </button>
-                    ))}
+                  <div className="px-4 py-2 bg-surface-container-low border-t border-surface-container flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        onOpenAuditModal();
+                      }}
+                      className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
+                    >
+                      Ver Logs de Auditoría (PB-02 / PB-03)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        onNavigate('renovaciones');
+                      }}
+                      className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      Ir a Renovaciones
+                    </button>
                   </div>
                 </div>
               )}

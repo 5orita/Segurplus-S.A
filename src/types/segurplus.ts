@@ -17,6 +17,52 @@ export type RamoType =
   | 'Flotillas'
   | 'PyME';
 
+export type UrgencyBucket = '7d' | '15d' | '30d';
+
+export type ConnectorOrigin =
+  | 'Correo (Base)'
+  | 'Chat WhatsApp (Base)'
+  | 'Telefonía VoIP (Validación)'
+  | 'Redes Sociales (Validación)'
+  | 'Core Segurplus';
+
+export interface ExpiryRuleConfig {
+  id: string;
+  bucket: UrgencyBucket;
+  daysThreshold: number;
+  title: string;
+  description: string;
+  channels: string[];
+  escalationTarget: string;
+  enabled: boolean;
+  antiSaturationLimit: number;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  timestamp: string;
+  occurredAt: string;
+  module: 'PB-02' | 'PB-03';
+  action: string;
+  detail: string;
+  agent: string;
+  clientId?: string;
+  clientName?: string;
+  policyNumber?: string;
+  urgencyBucket?: UrgencyBucket;
+  traceId: string;
+}
+
+export interface ConnectorStatus {
+  id: string;
+  name: string;
+  category: 'Base Operativo' | 'En Validación (Ciclo 3)';
+  channelKey: 'email' | 'whatsapp' | 'llamada' | 'social';
+  statusLabel: string;
+  detail: string;
+  operational: boolean;
+}
+
 export interface PolicySummary {
   id: string;
   name: string;
@@ -40,6 +86,11 @@ export interface TimelineEntry {
   statusTag: string;
   meta: string;
   timestamp: string;
+  occurredAt: string;
+  summary: string;
+  agent: string;
+  traceId: string;
+  connectorOrigin: ConnectorOrigin;
   body: string;
   audioFile?: {
     filename: string;
@@ -138,6 +189,8 @@ export interface RenewalCase {
   proposalStatus?: string;
   lastActivity?: string;
   advisor: string;
+  alertAttended?: boolean;
+  attendedAt?: string;
 }
 
 export interface CampaignItem {
@@ -191,4 +244,8 @@ export interface NotificationItem {
   unread: boolean;
   targetScreen: NavScreen;
   clientId?: string;
+  urgencyBucket?: UrgencyBucket;
+  renewalId?: string;
+  policyNumber?: string;
+  attended?: boolean;
 }

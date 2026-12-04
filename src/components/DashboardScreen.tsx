@@ -1,17 +1,28 @@
 import React, { useMemo, useState } from 'react';
+import { formatCLP } from '../data/mockData';
 import {
   AgendaEvent,
   ClientRecord,
+  ExpiryRuleConfig,
   NavScreen,
   PeriodFilter,
+  RenewalCase,
+  UrgencyBucket,
 } from '../types/segurplus';
+import { evaluateActiveRenewalsByRules } from '../utils/pb03Normalizer';
 import { ClientAvatar } from './ClientAvatar';
 
 interface DashboardScreenProps {
   period: PeriodFilter;
   clients: ClientRecord[];
+  renewals: RenewalCase[];
+  expiryRules: ExpiryRuleConfig[];
+  auditLogsCount: number;
   agendaEvents: AgendaEvent[];
   onNavigate: (screen: NavScreen, clientId?: string) => void;
+  onAttendRenewalAlert: (renewalId: string) => void;
+  onOpenRulesModal: () => void;
+  onOpenAuditModal: () => void;
   onOpenQuote: () => void;
   onOpenNewProspect: () => void;
   onOpenNewPolicy: () => void;
@@ -99,8 +110,14 @@ const DAYS_META: {
 export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   period,
   clients,
+  renewals,
+  expiryRules,
+  auditLogsCount,
   agendaEvents,
   onNavigate,
+  onAttendRenewalAlert,
+  onOpenRulesModal,
+  onOpenAuditModal,
   onOpenQuote,
   onOpenNewProspect,
   onOpenNewPolicy,
@@ -118,8 +135,28 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   const [agendaFilter, setAgendaFilter] = useState<
     'all' | 'renovaciones' | 'prospectos' | 'siniestros'
   >('all');
+  const [alertBucketFilter, setAlertBucketFilter] = useState<
+    'all' | UrgencyBucket
+  >('all');
+  const [expandedBuckets, setExpandedBuckets] = useState<
+    Record<UrgencyBucket, boolean>
+  >({
+    '7d': true,
+    '15d': true,
+    '30d': false,
+  });
 
   const kpi = PERIOD_KPI_MAP[period];
+
+  const groupedAlerts = useMemo(
+    () => evaluateActiveRenewalsByRules(renewals, expiryRules),
+    [renewals, expiryRules]
+  );
+
+  const pendingAlertsTotal =
+    groupedAlerts['7d'].length +
+    groupedAlerts['15d'].length +
+    groupedAlerts['30d'].length;
 
   const weekTitle = useMemo(() => {
     if (weekOffset === 0) return 'Semana del 21 al 25 de Octubre, 2024';
@@ -220,9 +257,17 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 onClick={() => onNavigate('renovaciones')}
                 className="font-code-num font-semibold text-secondary hover:underline cursor-pointer"
               >
-                4 renovaciones urgentes
+                {pendingAlertsTotal} alertas de vencimiento agrupadas (7, 15 y 30 días)
               </button>{' '}
-              y 8 prospectos por contactar hoy.
+              y{' '}
+              <button
+                type="button"
+                onClick={onOpenAuditModal}
+                className="font-code-num font-semibold text-primary hover:underline cursor-pointer"
+              >
+                {auditLogsCount} logs auditados
+              </button>{' '}
+              en sesión.
             </p>
           </div>
         </div>
@@ -466,159 +511,290 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Column */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col gap-6">
-          {/* Prioridades y Urgencias de Hoy */}
+          {/* Panel de Alertas al Iniciar Sesión (PB-02 · Agrupado por Urgencia) */}
           <div className="bg-surface-container-lowest p-6 rounded-xl shadow-sm flex flex-col gap-4">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="font-display-heading text-[18px] font-semibold text-on-surface">
-                  Prioridades y Urgencias de Hoy
-                </h2>
-                <span className="text-[12px] text-on-secondary-container font-medium">
-                  · Alertas preventivas T-30, T-15 y T-3 días
-                </span>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-display-heading text-[18px] font-semibold text-on-surface">
+                    Alertas de Sesión por Urgencia
+                  </h2>
+                  <span className="text-[12px] text-secondary font-semibold">
+                    · Motor PB-02 (7, 15 y 30 días)
+                  </span>
+                </div>
+                <p className="text-[12px] text-on-surface-variant mt-0.5">
+                  Agrupación anti-saturación para acceso directo a la ficha del asegurado y registro automático de atención.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenRulesModal}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-secondary">
+                    tune
+                  </span>
+                  Reglas 30/15/7d
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenAuditModal}
+                  className="px-3 py-1.5 rounded-lg bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
+                >
+                  <span className="material-symbols-outlined text-[16px] text-secondary">
+                    fact_check
+                  </span>
+                  Logs &amp; Demo Sprint 2
+                </button>
+              </div>
+            </div>
+
+            {/* Urgency Group Tabs */}
+            <div className="flex flex-wrap items-center justify-between gap-2 p-1.5 bg-surface-container-low rounded-xl">
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    {
+                      id: 'all',
+                      label: `Todas Agrupadas (${pendingAlertsTotal})`,
+                    },
+                    {
+                      id: '7d',
+                      label: `≤ 7 días (${groupedAlerts['7d'].length})`,
+                    },
+                    {
+                      id: '15d',
+                      label: `15 días (${groupedAlerts['15d'].length})`,
+                    },
+                    {
+                      id: '30d',
+                      label: `30 días (${groupedAlerts['30d'].length})`,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const active = alertBucketFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setAlertBucketFilter(tab.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                        active
+                          ? 'bg-primary-container text-on-primary shadow-2xs'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('renovaciones')}
-                className="text-[12px] font-semibold text-secondary hover:underline flex items-center gap-1 cursor-pointer"
+                className="text-[12px] font-semibold text-secondary hover:underline px-2 whitespace-nowrap cursor-pointer"
               >
-                Ver todas las alertas
-                <span className="material-symbols-outlined text-[16px]">
-                  chevron_right
-                </span>
+                Ir a tablero completo
               </button>
             </div>
 
-            {/* Priority 1 */}
-            <div className="bg-surface-container-low p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-surface-container transition-colors">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-error-container flex items-center justify-center text-error shrink-0">
-                  <span className="material-symbols-outlined text-[24px]">
-                    time_to_leave
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('ficha', 'cli-carlos')}
-                      className="text-[14px] text-on-surface font-bold hover:text-secondary transition-colors cursor-pointer"
-                    >
-                      Carlos Mendoza R.
-                    </button>
-                    <span className="text-[11px] font-semibold text-error">
-                      · Vence en 3 días (T-3) · Preventiva enviada T-15
-                    </span>
-                    <span className="font-code-num text-[12px] text-on-surface-variant font-medium">
-                      Póliza #AUT-99420-B
-                    </span>
-                  </div>
-                  <p className="text-[13px] text-on-surface-variant mt-1">
-                    Cobertura Amplia Plus · BMW X3 2022 · Prima anual:{' '}
-                    <strong className="text-on-surface font-code-num">
-                      $1.750.000 CLP
-                    </strong>
-                  </p>
-                  <div className="flex items-center gap-2 mt-1.5 text-on-surface-variant text-[12px]">
-                    <span className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[15px] text-secondary">
-                        phone
-                      </span>
-                      +52 55 4192 8831
-                    </span>
-                    <span>·</span>
-                    <span>Aseguradora: GNP Seguros</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onOpenChannelAction(
-                      'Llamada VoIP',
-                      'Carlos Mendoza R.',
-                      'cli-carlos'
-                    )
-                  }
-                  title="Llamada Directa"
-                  className="w-9 h-9 rounded-lg bg-surface-container-lowest text-secondary flex items-center justify-center hover:bg-secondary hover:text-on-secondary transition-colors shadow-sm cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    call
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('renovaciones')}
-                  className="h-9 px-4 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-colors text-[12px] font-semibold shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Gestionar Renovación
-                </button>
-              </div>
-            </div>
+            {/* Grouped Buckets (Anti-saturation collapsible layout) */}
+            <div className="flex flex-col gap-3">
+              {(
+                [
+                  {
+                    bucket: '7d' as UrgencyBucket,
+                    title: 'Urgencia Crítica (≤ 7 días)',
+                    hint: 'Prioridad inmediata al iniciar sesión',
+                    toneText: 'text-error',
+                    toneBg: 'bg-error-container/35',
+                  },
+                  {
+                    bucket: '15d' as UrgencyBucket,
+                    title: 'Seguimiento Activo (8 a 15 días)',
+                    hint: 'Comparativa multicompañía y re-contacto',
+                    toneText: 'text-secondary',
+                    toneBg: 'bg-secondary-fixed/25',
+                  },
+                  {
+                    bucket: '30d' as UrgencyBucket,
+                    title: 'Preventivas (16 a 30 días)',
+                    hint: 'Aviso anticipado y enlace de pago',
+                    toneText: 'text-on-tertiary-container',
+                    toneBg: 'bg-surface-container-low',
+                  },
+                ] as const
+              )
+                .filter(
+                  (grp) =>
+                    alertBucketFilter === 'all' || alertBucketFilter === grp.bucket
+                )
+                .map((grp) => {
+                  const items = groupedAlerts[grp.bucket];
+                  const rule = expiryRules.find((r) => r.bucket === grp.bucket);
+                  const isExpanded =
+                    alertBucketFilter !== 'all' || expandedBuckets[grp.bucket];
+                  const visibleItems = isExpanded
+                    ? items.slice(0, rule?.antiSaturationLimit || 4)
+                    : [];
+                  const unattendedCount = items.filter(
+                    (i) => !i.alertAttended
+                  ).length;
 
-            {/* Priority 2 */}
-            <div className="bg-surface-container-low p-4 rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-surface-container transition-colors">
-              <div className="flex items-start gap-4">
-                <div className="w-12 h-12 rounded-xl bg-secondary-fixed flex items-center justify-center text-on-secondary-fixed-variant shrink-0">
-                  <span className="material-symbols-outlined text-[24px]">
-                    local_shipping
-                  </span>
-                </div>
-                <div className="flex flex-col">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[14px] text-on-surface font-bold">
-                      Logística Nexus S.A.
-                    </span>
-                    <span className="text-[11px] font-semibold text-secondary">
-                      · Prospecto Calificado · Renovación T-30 días
-                    </span>
-                    <span className="font-code-num text-[12px] text-on-surface-variant font-medium">
-                      Cotización #CORP-2024-81
-                    </span>
-                  </div>
-                  <p className="text-[13px] text-on-surface-variant mt-1">
-                    Flotilla de 24 Tractocamiones · Prima potencial:{' '}
-                    <strong className="text-on-surface font-code-num">
-                      $39.800.000 CLP/año
-                    </strong>
-                  </p>
-                  <div className="flex items-center gap-2 mt-1.5 text-on-surface-variant text-[12px]">
-                    <span className="flex items-center gap-1">
-                      <span className="material-symbols-outlined text-[15px] text-on-tertiary-container">
-                        bolt
-                      </span>
-                      Solicitó emisión hoy 09:15 AM
-                    </span>
-                    <span>·</span>
-                    <span>Contacto: Lic. Arturo Bátiz</span>
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNotify(
-                      'Condiciones #CORP-2024-81: Deducible 5% daños materiales, RC ampliada 50.000 UF, cobertura GPS obligatoria.'
-                    )
-                  }
-                  title="Revisar Condiciones"
-                  className="w-9 h-9 rounded-lg bg-surface-container-lowest text-on-surface-variant flex items-center justify-center hover:bg-surface-container hover:text-on-surface transition-colors shadow-sm cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[18px]">
-                    visibility
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenNewPolicy}
-                  className="h-9 px-4 rounded-lg bg-secondary text-on-secondary hover:bg-primary-container transition-colors text-[12px] font-semibold shadow-sm whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Tomar Caso &amp; Emitir
-                </button>
-              </div>
+                  return (
+                    <div
+                      key={grp.bucket}
+                      className="rounded-xl border border-surface-container overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedBuckets((prev) => ({
+                            ...prev,
+                            [grp.bucket]: !prev[grp.bucket],
+                          }))
+                        }
+                        className={`w-full px-4 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer ${grp.toneBg}`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            className={`text-[13px] font-bold ${grp.toneText}`}
+                          >
+                            {grp.title}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            · {grp.hint}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="font-code-num text-[11px] font-bold text-primary tabular-nums">
+                            {unattendedCount} pend. / {items.length} total
+                          </span>
+                          <span className="material-symbols-outlined text-[18px] text-on-surface-variant">
+                            {isExpanded ? 'expand_less' : 'expand_more'}
+                          </span>
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="divide-y divide-surface-container-low bg-surface-container-lowest">
+                          {items.length === 0 ? (
+                            <div className="px-4 py-3 text-[12px] text-on-surface-variant">
+                              Sin alertas activas en este umbral o regla desactivada.
+                            </div>
+                          ) : (
+                            visibleItems.map((item) => (
+                              <div
+                                key={item.id}
+                                className="px-4 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 hover:bg-surface-container-low/40 transition-colors"
+                              >
+                                <div className="flex items-start gap-3 min-w-0">
+                                  <div className="w-9 h-9 rounded-lg bg-surface-container-low flex items-center justify-center text-primary font-bold font-display-heading shrink-0 text-[13px]">
+                                    {item.initials}
+                                  </div>
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-2 flex-wrap">
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          onNavigate('ficha', item.clientId)
+                                        }
+                                        className="text-[13px] font-bold text-primary hover:text-secondary cursor-pointer text-left"
+                                      >
+                                        {item.clientName}
+                                      </button>
+                                      <span
+                                        className={`text-[11px] font-semibold font-code-num ${grp.toneText}`}
+                                      >
+                                        · Vence en {item.daysRemaining}d
+                                      </span>
+                                      <span className="font-code-num text-[11px] text-on-surface-variant">
+                                        · {item.policyNumber}
+                                      </span>
+                                    </div>
+                                    <p className="text-[12px] text-on-surface-variant mt-0.5 truncate">
+                                      {item.policySummary} · Prima{' '}
+                                      <strong className="font-code-num text-on-surface tabular-nums">
+                                        {formatCLP(item.premium)} CLP
+                                      </strong>
+                                      {item.alertAttended && (
+                                        <span className="text-on-tertiary-container font-semibold ml-2">
+                                          · Atendida ({item.attendedAt || 'Hoy'})
+                                        </span>
+                                      )}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onNavigate('ficha', item.clientId)
+                                    }
+                                    className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer"
+                                  >
+                                    Ficha
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onOpenChannelAction(
+                                        item.preferredChannel.includes('WhatsApp')
+                                          ? 'WhatsApp'
+                                          : 'Llamada VoIP',
+                                        item.contactName,
+                                        item.clientId
+                                      )
+                                    }
+                                    title="Contactar asegurado"
+                                    className="w-8 h-8 rounded-lg bg-surface-container-low hover:bg-surface-container text-secondary flex items-center justify-center transition-colors cursor-pointer"
+                                  >
+                                    <span className="material-symbols-outlined text-[17px]">
+                                      call
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onAttendRenewalAlert(item.id)
+                                    }
+                                    className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                                      item.alertAttended
+                                        ? 'bg-surface-container text-on-tertiary-container'
+                                        : 'bg-primary-container text-on-primary hover:bg-primary'
+                                    }`}
+                                  >
+                                    {item.alertAttended
+                                      ? 'Log Registrado'
+                                      : 'Atender & Log'}
+                                  </button>
+                                </div>
+                              </div>
+                            ))
+                          )}
+                          {items.length > visibleItems.length && (
+                            <div className="px-4 py-2 bg-surface-container-low/40 flex items-center justify-between text-[11px]">
+                              <span className="text-on-surface-variant">
+                                Mostrando {visibleItems.length} de {items.length}{' '}
+                                alertas para evitar saturación visual.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('renovaciones')}
+                                className="font-semibold text-secondary hover:underline cursor-pointer"
+                              >
+                                Ver todas en Renovaciones
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
             </div>
           </div>
 

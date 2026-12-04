@@ -1,13 +1,23 @@
 import React, { useMemo, useState } from 'react';
 import { formatCLP } from '../data/mockData';
-import { NavScreen, RenewalCase } from '../types/segurplus';
+import {
+  ExpiryRuleConfig,
+  NavScreen,
+  RenewalCase,
+  UrgencyBucket,
+} from '../types/segurplus';
+import { classifyUrgencyBucket } from '../utils/pb03Normalizer';
 
 interface RenovacionesScreenProps {
   renewals: RenewalCase[];
+  expiryRules: ExpiryRuleConfig[];
+  onToggleExpiryRule: (bucket: UrgencyBucket) => void;
+  onAttendRenewalAlert: (renewalId: string) => void;
   onNavigate: (screen: NavScreen, clientId?: string) => void;
   onMarkRenewed: (renewalId: string) => void;
   onOpenNewRenewal: () => void;
   onOpenThresholdsModal: () => void;
+  onOpenAuditModal: () => void;
   onOpenChannelAction: (
     channel: 'WhatsApp' | 'Llamada VoIP' | 'Email',
     contactName: string,
@@ -18,24 +28,37 @@ interface RenovacionesScreenProps {
 
 export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
   renewals,
+  expiryRules,
+  onToggleExpiryRule,
+  onAttendRenewalAlert,
   onNavigate,
   onMarkRenewed,
   onOpenNewRenewal,
   onOpenThresholdsModal,
+  onOpenAuditModal,
   onOpenChannelAction,
   onNotify,
 }) => {
   const [periodRange, setPeriodRange] = useState<
     'current-month' | 'next-30' | 'next-60'
   >('current-month');
+  const [urgencyFilter, setUrgencyFilter] = useState<'all' | UrgencyBucket>(
+    'all'
+  );
   const [tableQuery, setTableQuery] = useState('');
-  const [flowT30, setFlowT30] = useState(true);
-  const [flowT15, setFlowT15] = useState(true);
-  const [flowT3, setFlowT3] = useState(true);
 
   const stats = useMemo(() => {
-    const urgentes = renewals.filter((r) => r.stage === 'urgente');
-    const gestion = renewals.filter((r) => r.stage === 'gestion');
+    const urgentes = renewals.filter(
+      (r) =>
+        r.stage !== 'renovada' &&
+        (r.stage === 'urgente' || r.daysRemaining <= 7)
+    );
+    const gestion = renewals.filter(
+      (r) =>
+        r.stage !== 'renovada' &&
+        r.stage === 'gestion' &&
+        r.daysRemaining > 7
+    );
     const renovadas = renewals.filter((r) => r.stage === 'renovada');
 
     const totalPending = [...urgentes, ...gestion].reduce(
@@ -46,15 +69,15 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
     const gestionAmount = gestion.reduce((sum, r) => sum + r.premium, 0);
     const renovadasAmount = renovadas.reduce((sum, r) => sum + r.premium, 0);
 
-    const activeFlowsCount = [flowT30, flowT15, flowT3].filter(Boolean).length;
+    const activeFlowsCount = expiryRules.filter((r) => r.enabled).length;
     const effectiveness =
       activeFlowsCount === 3
-        ? '78.2%'
+        ? '84.6%'
         : activeFlowsCount === 2
-        ? '64.5%'
+        ? '68.0%'
         : activeFlowsCount === 1
-        ? '41.0%'
-        : '12.0%';
+        ? '42.0%'
+        : '14.0%';
 
     return {
       urgentes,
@@ -66,7 +89,7 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
       renovadasAmount,
       effectiveness,
     };
-  }, [renewals, flowT30, flowT15, flowT3]);
+  }, [renewals, expiryRules]);
 
   const filteredTableRows = useMemo(() => {
     const q = tableQuery.trim().toLowerCase();
@@ -74,15 +97,19 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
       const matchesRange =
         periodRange === 'current-month' ||
         (periodRange === 'next-30' ? r.daysRemaining <= 30 : true);
+      const matchesUrgency =
+        urgencyFilter === 'all' ||
+        (r.stage !== 'renovada' &&
+          classifyUrgencyBucket(r.daysRemaining) === urgencyFilter);
       const matchesQuery =
         !q ||
         r.clientName.toLowerCase().includes(q) ||
         r.policyNumber.toLowerCase().includes(q) ||
         r.ramo.toLowerCase().includes(q) ||
         r.advisor.toLowerCase().includes(q);
-      return matchesRange && matchesQuery;
+      return matchesRange && matchesUrgency && matchesQuery;
     });
-  }, [renewals, periodRange, tableQuery]);
+  }, [renewals, periodRange, urgencyFilter, tableQuery]);
 
   const handleExportReport = () => {
     const header = [
@@ -166,7 +193,17 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenAuditModal}
+            className="flex items-center gap-1.5 px-4 py-2 bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary rounded-lg text-[12px] font-semibold transition-all shadow-sm whitespace-nowrap cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[18px] text-secondary">
+              fact_check
+            </span>
+            Logs PB-02 &amp; Post-DoD
+          </button>
           <button
             type="button"
             onClick={handleExportReport}
@@ -454,6 +491,17 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
                     </button>
                   </>
                 )}
+                <button
+                  type="button"
+                  onClick={() => onAttendRenewalAlert(item.id)}
+                  className={`py-2 px-3 rounded-lg text-[12px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+                    item.alertAttended
+                      ? 'bg-surface-container text-on-tertiary-container'
+                      : 'bg-secondary-fixed/50 text-primary hover:bg-secondary-fixed'
+                  }`}
+                >
+                  {item.alertAttended ? 'Log OK' : 'Atender'}
+                </button>
               </div>
             </div>
           ))}
@@ -615,50 +663,31 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
             </p>
 
             <div className="flex flex-col gap-3.5">
-              {[
-                {
-                  label: 'Alerta Preventiva T-30 días',
-                  desc: 'WhatsApp + Correo Despachado (Link pago único)',
-                  checked: flowT30,
-                  toggle: () => setFlowT30((v) => !v),
-                },
-                {
-                  label: 'Alerta Preventiva T-15 días',
-                  desc: 'Re-intento Automático con Cotización Comparativa',
-                  checked: flowT15,
-                  toggle: () => setFlowT15((v) => !v),
-                },
-                {
-                  label: 'Alerta Crítica T-3 días',
-                  desc: 'Notificación Push al Asesor + Alerta en Pantalla',
-                  checked: flowT3,
-                  toggle: () => setFlowT3((v) => !v),
-                },
-              ].map((flow) => (
+              {expiryRules.map((rule) => (
                 <div
-                  key={flow.label}
+                  key={rule.id}
                   className="flex items-start justify-between gap-2"
                 >
                   <div className="flex flex-col">
                     <span className="text-[12px] text-on-surface font-semibold">
-                      {flow.label}
+                      {rule.title}
                     </span>
                     <span className="text-[11px] text-on-surface-variant">
-                      {flow.desc}
+                      {rule.channels.join(' + ')} · {rule.escalationTarget}
                     </span>
                   </div>
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={flow.checked}
-                    onClick={flow.toggle}
+                    aria-checked={rule.enabled}
+                    onClick={() => onToggleExpiryRule(rule.bucket)}
                     className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
-                      flow.checked ? 'bg-secondary' : 'bg-surface-container-high'
+                      rule.enabled ? 'bg-secondary' : 'bg-surface-container-high'
                     }`}
                   >
                     <span
                       className={`inline-block h-4 w-4 transform rounded-full bg-surface-container-lowest transition-transform mt-0.5 ${
-                        flow.checked ? 'translate-x-4.5' : 'translate-x-0.5'
+                        rule.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
                       }`}
                     />
                   </button>
@@ -668,7 +697,7 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
 
             <div className="pt-3 border-t border-surface-container-high">
               <div className="flex items-center justify-between text-[11px] text-on-surface-variant mb-1.5">
-                <span>Efectividad de recordatorios</span>
+                <span>Efectividad de recordatorios PB-02</span>
                 <span className="text-on-surface font-bold font-code-num">
                   {stats.effectiveness}
                 </span>
@@ -689,7 +718,7 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
               <span className="material-symbols-outlined text-[16px] text-secondary">
                 tune
               </span>
-              Configurar Umbrales (T-45, T-30, T-15, T-3)
+              Configurar Reglas (30, 15 y 7 días)
             </button>
           </div>
 
@@ -721,26 +750,54 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
 
       {/* Tabla Consolidada */}
       <div className="w-full bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden flex flex-col">
-        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-surface-container-low">
+        <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-surface-container-low">
           <div>
             <h3 className="font-display-heading text-[18px] font-bold text-primary tracking-tight">
-              Registro Completo de Renovaciones Noviembre
+              Registro Completo de Renovaciones · Agrupación por Urgencia
             </h3>
             <p className="text-[12px] text-on-surface-variant">
-              Auditoría en tiempo real y asignación de agentes suscriptores
+              Auditoría en tiempo real, filtros 7 / 15 / 30 días y asignación de agentes
             </p>
           </div>
-          <div className="relative">
-            <span className="material-symbols-outlined absolute left-2.5 top-2 text-[18px] text-on-surface-variant">
-              search
-            </span>
-            <input
-              type="text"
-              value={tableQuery}
-              onChange={(e) => setTableQuery(e.target.value)}
-              placeholder="Filtrar asegurado o póliza..."
-              className="h-9 pl-8 pr-3 bg-surface-container-low rounded-lg text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
-            />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-lg">
+              {(
+                [
+                  { id: 'all', label: 'Todas' },
+                  { id: '7d', label: '≤ 7 días' },
+                  { id: '15d', label: '15 días' },
+                  { id: '30d', label: '30 días' },
+                ] as const
+              ).map((f) => {
+                const active = urgencyFilter === f.id;
+                return (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setUrgencyFilter(f.id)}
+                    className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-primary-container text-on-primary'
+                        : 'text-on-surface-variant hover:text-on-surface'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="relative">
+              <span className="material-symbols-outlined absolute left-2.5 top-2 text-[18px] text-on-surface-variant">
+                search
+              </span>
+              <input
+                type="text"
+                value={tableQuery}
+                onChange={(e) => setTableQuery(e.target.value)}
+                placeholder="Filtrar asegurado o póliza..."
+                className="h-9 pl-8 pr-3 bg-surface-container-low rounded-lg text-[12px] text-on-surface placeholder:text-on-surface-variant focus:outline-none"
+              />
+            </div>
           </div>
         </div>
 

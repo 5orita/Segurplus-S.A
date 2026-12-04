@@ -1,6 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { formatCLP } from '../data/mockData';
-import { ClientRecord, NavScreen, TimelineEntry } from '../types/segurplus';
+import { CONNECTOR_STATUS_LIST, formatCLP } from '../data/mockData';
+import {
+  ClientRecord,
+  ConnectorOrigin,
+  NavScreen,
+  TimelineEntry,
+} from '../types/segurplus';
+import {
+  formatReadableTimestamp,
+  sortTimelineChronologically,
+} from '../utils/pb03Normalizer';
 import { ClientAvatar } from './ClientAvatar';
 
 interface FichaClienteScreenProps {
@@ -9,12 +18,17 @@ interface FichaClienteScreenProps {
   onSelectClient: (clientId: string) => void;
   onNavigate: (screen: NavScreen, clientId?: string) => void;
   onAddInteraction: (clientId: string, entry: TimelineEntry) => void;
+  onSyncBaseChannel: (
+    clientId: string,
+    channel: 'email' | 'whatsapp'
+  ) => void;
   onAddDocument: (clientId: string, docName: string) => void;
   onOpenChannelAction: (
     channel: 'WhatsApp' | 'Llamada VoIP' | 'Email' | 'SMS / Push',
     contactName: string,
     clientId?: string
   ) => void;
+  onOpenAuditModal: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -24,8 +38,10 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   onSelectClient,
   onNavigate,
   onAddInteraction,
+  onSyncBaseChannel,
   onAddDocument,
   onOpenChannelAction,
+  onOpenAuditModal,
   onNotify,
 }) => {
   const [composerTab, setComposerTab] = useState<
@@ -42,6 +58,11 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   const [channelFilter, setChannelFilter] = useState<
     'all' | TimelineEntry['type']
   >('all');
+  const [timelineViewMode, setTimelineViewMode] = useState<
+    'detallada' | 'agil'
+  >('detallada');
+  const [sortOrder, setSortOrder] = useState<'desc' | 'asc'>('desc');
+  const [openSchemaId, setOpenSchemaId] = useState<string | null>(null);
   const [playingAudioId, setPlayingAudioId] = useState<string | null>(null);
   const [audioProgress, setAudioProgress] = useState(41);
   const [openTranscriptId, setOpenTranscriptId] = useState<string | null>(null);
@@ -56,9 +77,12 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   }, [playingAudioId]);
 
   const filteredTimeline = useMemo(() => {
-    if (channelFilter === 'all') return client.timeline;
-    return client.timeline.filter((item) => item.type === channelFilter);
-  }, [client.timeline, channelFilter]);
+    const base =
+      channelFilter === 'all'
+        ? client.timeline
+        : client.timeline.filter((item) => item.type === channelFilter);
+    return sortTimelineChronologically(base, sortOrder);
+  }, [client.timeline, channelFilter, sortOrder]);
 
   const primaryPolicy = client.policies[0];
   const secondaryPolicy = client.policies[1];
@@ -76,6 +100,15 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
       nota: `Nota Interna · ${subject}`,
     };
 
+    const originMap: Record<TimelineEntry['type'], ConnectorOrigin> = {
+      llamada: 'Telefonía VoIP (Validación)',
+      whatsapp: 'Chat WhatsApp (Base)',
+      email: 'Correo (Base)',
+      nota: 'Core Segurplus',
+      emision: 'Core Segurplus',
+    };
+
+    const nowIso = new Date().toISOString();
     const newEntry: TimelineEntry = {
       id: `tl-${Date.now()}`,
       type: composerTab,
@@ -84,14 +117,23 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
       meta: `Operador: Valeria Solís${
         scheduleFollowUp ? ' · Seguimiento 48h agendado' : ''
       }`,
-      timestamp: 'Ahora mismo (Hoy, 14:35)',
+      timestamp: formatReadableTimestamp(nowIso),
+      occurredAt: nowIso,
+      summary: subject.trim(),
+      agent: 'Valeria Solís',
+      traceId: `TRC-${composerTab.toUpperCase()}-${Date.now()
+        .toString()
+        .slice(-5)}`,
+      connectorOrigin: originMap[composerTab],
       body: notes,
     };
 
     onAddInteraction(client.id, newEntry);
     setSubject('');
     setNotes('');
-    onNotify('Interacción guardada en la bitácora unificada del cliente.');
+    onNotify(
+      'Interacción normalizada al modelo PB-03 y guardada en orden cronológico.'
+    );
   };
 
   const handleUploadDoc = () => {
@@ -843,39 +885,184 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
             </div>
           </div>
 
-          {/* Bitácora de Seguimiento Unificada */}
+          {/* Bitácora Cronológica Unificada (PB-03) */}
           <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm flex flex-col gap-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-display-heading text-[18px] text-on-surface font-bold">
-                  Bitácora de Seguimiento Unificada
-                </h2>
-                <p className="text-[12px] text-on-surface-variant">
-                  Historial consolidado de llamadas VoIP, WhatsApps oficiales, correos e hitos
-                </p>
+            <div className="flex flex-col gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-display-heading text-[18px] text-on-surface font-bold">
+                      Historial Cronológico Unificado
+                    </h2>
+                    <span className="text-[11px] font-semibold text-secondary">
+                      · Modelo Común PB-03
+                    </span>
+                  </div>
+                  <p className="text-[12px] text-on-surface-variant">
+                    Canales base activos (Correo y Chat WhatsApp) normalizados por canal, fecha/hora, resumen, agente y trazabilidad
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Agile vs Detailed View Toggle */}
+                  <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-lg">
+                    <button
+                      type="button"
+                      onClick={() => setTimelineViewMode('agil')}
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                        timelineViewMode === 'agil'
+                          ? 'bg-primary-container text-on-primary'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Vista Ágil
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTimelineViewMode('detallada')}
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                        timelineViewMode === 'detallada'
+                          ? 'bg-primary-container text-on-primary'
+                          : 'text-on-surface-variant hover:text-on-surface'
+                      }`}
+                    >
+                      Vista Detallada
+                    </button>
+                  </div>
+
+                  {/* Strict Chronological Order Toggle */}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))
+                    }
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[15px] text-secondary">
+                      swap_vert
+                    </span>
+                    {sortOrder === 'desc' ? 'Más recientes' : 'Cronológico ↑'}
+                  </button>
+
+                  <select
+                    value={channelFilter}
+                    onChange={(e) =>
+                      setChannelFilter(
+                        e.target.value as 'all' | TimelineEntry['type']
+                      )
+                    }
+                    aria-label="Filtrar canal en bitácora"
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-low text-on-surface text-[11px] font-semibold focus:outline-none cursor-pointer"
+                  >
+                    <option value="all">Todos los Canales</option>
+                    <option value="email">Correo (Base PB-03)</option>
+                    <option value="whatsapp">Chat / WhatsApp (Base)</option>
+                    <option value="llamada">Telefonía VoIP</option>
+                    <option value="nota">Notas Internas</option>
+                  </select>
+                </div>
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="material-symbols-outlined text-[16px] text-secondary">
-                  filter_list
-                </span>
-                <select
-                  value={channelFilter}
-                  onChange={(e) =>
-                    setChannelFilter(
-                      e.target.value as 'all' | TimelineEntry['type']
-                    )
-                  }
-                  className="px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface text-[12px] font-semibold focus:outline-none cursor-pointer"
-                >
-                  <option value="all">Todos los Canales</option>
-                  <option value="llamada">Llamadas VoIP</option>
-                  <option value="whatsapp">WhatsApp</option>
-                  <option value="email">Correos</option>
-                  <option value="nota">Notas Internas</option>
-                </select>
+
+              {/* PB-03 Connectors Readiness & Base Channel Sync Bar */}
+              <div className="p-3 rounded-xl bg-surface-container-low/75 border border-surface-container flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
+                  {CONNECTOR_STATUS_LIST.map((conn) => (
+                    <span
+                      key={conn.id}
+                      title={conn.detail}
+                      className="flex items-center gap-1.5"
+                    >
+                      <span
+                        className={`font-semibold ${
+                          conn.operational
+                            ? 'text-on-tertiary-container'
+                            : 'text-on-surface-variant'
+                        }`}
+                      >
+                        {conn.operational ? '●' : '○'} {conn.name.replace('Conector ', '')}
+                      </span>
+                      <span className="text-on-surface-variant">
+                        ({conn.operational ? 'Operativo' : 'Validación Ciclo 3'})
+                      </span>
+                    </span>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onSyncBaseChannel(client.id, 'email')}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-[11px] font-semibold text-primary border border-surface-container flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[14px] text-secondary">
+                      sync
+                    </span>
+                    Ingestar Correo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSyncBaseChannel(client.id, 'whatsapp')}
+                    className="px-2.5 py-1.5 rounded-lg bg-surface-container-lowest hover:bg-surface-container text-[11px] font-semibold text-primary border border-surface-container flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[14px] text-on-tertiary-container">
+                      sync
+                    </span>
+                    Ingestar Chat
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOpenAuditModal}
+                    className="text-[11px] font-semibold text-secondary hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    Esquema PB-03
+                  </button>
+                </div>
               </div>
             </div>
 
+            {timelineViewMode === 'agil' ? (
+              <div className="overflow-x-auto rounded-xl border border-surface-container">
+                <table className="w-full text-left border-collapse text-[12px]">
+                  <thead>
+                    <tr className="bg-surface-container-low text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
+                      <th className="py-2.5 px-3">Fecha / Hora</th>
+                      <th className="py-2.5 px-3">Canal</th>
+                      <th className="py-2.5 px-3">Resumen Unificado</th>
+                      <th className="py-2.5 px-3">Agente</th>
+                      <th className="py-2.5 px-3 text-right">Trazabilidad</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-container-low">
+                    {filteredTimeline.map((item) => (
+                      <tr
+                        key={item.id}
+                        className="hover:bg-surface-container-low/50 transition-colors"
+                      >
+                        <td className="py-2.5 px-3 font-code-num text-[11px] text-on-surface-variant whitespace-nowrap tabular-nums">
+                          {item.timestamp}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-secondary whitespace-nowrap">
+                          {item.connectorOrigin}
+                        </td>
+                        <td className="py-2.5 px-3 text-on-surface">
+                          <span className="font-semibold block">
+                            {item.summary || item.title}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            {item.statusTag}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-on-surface-variant whitespace-nowrap">
+                          {item.agent}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-code-num text-[11px] text-primary whitespace-nowrap">
+                          {item.traceId}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
             <div className="relative pl-6 space-y-6 before:absolute before:left-[11px] before:top-2 before:bottom-2 before:w-[2px] before:bg-surface-container-high">
               {filteredTimeline.map((item) => {
                 const iconMap: Record<TimelineEntry['type'], string> = {
@@ -887,6 +1074,7 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                 };
                 const isPlaying = playingAudioId === item.id;
                 const showTranscript = openTranscriptId === item.id;
+                const showSchema = openSchemaId === item.id;
 
                 return (
                   <div
@@ -909,14 +1097,44 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                             · {item.statusTag}
                           </span>
                         </div>
-                        <p className="text-[12px] text-on-surface-variant">
-                          {item.meta}
+                        <p className="text-[11px] text-on-surface-variant mt-0.5">
+                          {item.connectorOrigin} · Agente: {item.agent} ·{' '}
+                          <span className="font-code-num text-primary">
+                            {item.traceId}
+                          </span>
                         </p>
                       </div>
-                      <span className="text-[11px] text-on-surface-variant font-medium shrink-0">
-                        {item.timestamp}
-                      </span>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] text-on-surface-variant font-code-num font-medium tabular-nums">
+                          {item.timestamp}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenSchemaId(showSchema ? null : item.id)
+                          }
+                          className="text-[10px] font-code-num text-secondary hover:underline cursor-pointer"
+                        >
+                          {showSchema ? 'Ocultar esquema' : 'PB-03 JSON'}
+                        </button>
+                      </div>
                     </div>
+
+                    {showSchema && (
+                      <pre className="p-3 rounded-lg bg-primary text-on-primary font-code-num text-[11px] overflow-x-auto">
+                        {JSON.stringify(
+                          {
+                            canal: item.connectorOrigin,
+                            fechaHoraIso: item.occurredAt,
+                            resumen: item.summary,
+                            agente: item.agent,
+                            trazabilidadId: item.traceId,
+                          },
+                          null,
+                          2
+                        )}
+                      </pre>
+                    )}
 
                     <div className="p-4 rounded-xl bg-surface-container-low flex flex-col gap-3">
                       <p className="text-[13px] text-on-surface leading-relaxed">
@@ -1108,9 +1326,10 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                 </span>
                 {showHistorical
                   ? 'Ocultar historial de años anteriores'
-                  : 'Cargar 12 interacciones de años anteriores (2022 - 2023)'}
+                  : 'Cargar 12 interacciones de años anteriores (2024 - 2025)'}
               </button>
             </div>
+            )}
           </div>
         </div>
       </div>
