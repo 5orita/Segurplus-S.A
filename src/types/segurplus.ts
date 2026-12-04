@@ -19,6 +19,22 @@ export type RamoType =
 
 export type UrgencyBucket = '7d' | '15d' | '30d';
 
+export type UserRole = 'admin' | 'ejecutivo';
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  roleLabel: string;
+  permissions: {
+    canManageRules: boolean;
+    canViewAuditLogs: boolean;
+    canExportSensitiveData: boolean;
+    canManageAutomations: boolean;
+  };
+}
+
 export type ConnectorOrigin =
   | 'Correo (Base)'
   | 'Chat WhatsApp (Base)'
@@ -41,14 +57,18 @@ export interface ExpiryRuleConfig {
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
+  exactDateTime: string;
   occurredAt: string;
-  module: 'PB-02' | 'PB-03';
+  module: 'PB-01' | 'PB-02' | 'PB-03' | 'Seguridad';
   action: string;
   detail: string;
   agent: string;
+  userId: string;
+  userRole: string;
   clientId?: string;
   clientName?: string;
   policyNumber?: string;
+  sensitiveEntity?: string;
   urgencyBucket?: UrgencyBucket;
   traceId: string;
 }

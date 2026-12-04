@@ -8,9 +8,11 @@ import {
   PeriodFilter,
   RenewalCase,
   UrgencyBucket,
+  UserProfile,
 } from '../types/segurplus';
 import { evaluateActiveRenewalsByRules } from '../utils/pb03Normalizer';
 import { ClientAvatar } from './ClientAvatar';
+import { NewBadge } from './NewBadge';
 
 interface DashboardScreenProps {
   period: PeriodFilter;
@@ -18,6 +20,7 @@ interface DashboardScreenProps {
   renewals: RenewalCase[];
   expiryRules: ExpiryRuleConfig[];
   auditLogsCount: number;
+  currentUser: UserProfile;
   agendaEvents: AgendaEvent[];
   onNavigate: (screen: NavScreen, clientId?: string) => void;
   onAttendRenewalAlert: (renewalId: string) => void;
@@ -113,6 +116,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
   renewals,
   expiryRules,
   auditLogsCount,
+  currentUser,
   agendaEvents,
   onNavigate,
   onAttendRenewalAlert,
@@ -244,10 +248,10 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
           <div className="flex flex-col">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="font-display-heading text-[24px] font-bold text-on-surface tracking-tight leading-8">
-                Buen día, Valeria Solís
+                Buen día, {currentUser.name}
               </h1>
               <span className="text-[12px] font-semibold text-secondary">
-                · En Línea
+                · {currentUser.roleLabel}
               </span>
             </div>
             <p className="text-[14px] text-on-surface-variant mt-0.5">
@@ -258,16 +262,23 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 className="font-code-num font-semibold text-secondary hover:underline cursor-pointer"
               >
                 {pendingAlertsTotal} alertas de vencimiento agrupadas (7, 15 y 30 días)
-              </button>{' '}
-              y{' '}
-              <button
-                type="button"
-                onClick={onOpenAuditModal}
-                className="font-code-num font-semibold text-primary hover:underline cursor-pointer"
-              >
-                {auditLogsCount} logs auditados
-              </button>{' '}
-              en sesión.
+              </button>
+              {currentUser.permissions.canViewAuditLogs ? (
+                <>
+                  {' '}
+                  y{' '}
+                  <button
+                    type="button"
+                    onClick={onOpenAuditModal}
+                    className="font-code-num font-semibold text-primary hover:underline cursor-pointer"
+                  >
+                    {auditLogsCount} logs auditados
+                  </button>{' '}
+                  en sesión.
+                </>
+              ) : (
+                ' asignadas para seguimiento comercial.'
+              )}
             </p>
           </div>
         </div>
@@ -282,6 +293,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               person_search
             </span>
             <span>Buscar Cliente</span>
+            <NewBadge />
           </button>
           <button
             type="button"
@@ -519,6 +531,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                   <h2 className="font-display-heading text-[18px] font-semibold text-on-surface">
                     Alertas de Sesión por Urgencia
                   </h2>
+                  <NewBadge />
                   <span className="text-[12px] text-secondary font-semibold">
                     · Motor PB-02 (7, 15 y 30 días)
                   </span>
@@ -528,26 +541,32 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={onOpenRulesModal}
-                  className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
-                >
-                  <span className="material-symbols-outlined text-[16px] text-secondary">
-                    tune
-                  </span>
-                  Reglas 30/15/7d
-                </button>
-                <button
-                  type="button"
-                  onClick={onOpenAuditModal}
-                  className="px-3 py-1.5 rounded-lg bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1"
-                >
-                  <span className="material-symbols-outlined text-[16px] text-secondary">
-                    fact_check
-                  </span>
-                  Logs &amp; Demo Sprint 2
-                </button>
+                {currentUser.permissions.canManageRules && (
+                  <button
+                    type="button"
+                    onClick={onOpenRulesModal}
+                    className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-secondary">
+                      tune
+                    </span>
+                    <span>Reglas 30/15/7d</span>
+                    <NewBadge />
+                  </button>
+                )}
+                {currentUser.permissions.canViewAuditLogs && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuditModal}
+                    className="px-3 py-1.5 rounded-lg bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary text-[12px] font-semibold transition-colors whitespace-nowrap cursor-pointer flex items-center gap-1.5"
+                  >
+                    <span className="material-symbols-outlined text-[16px] text-secondary">
+                      fact_check
+                    </span>
+                    <span>Logs &amp; Demo Sprint 2</span>
+                    <NewBadge />
+                  </button>
+                )}
               </div>
             </div>
 

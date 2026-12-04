@@ -5,12 +5,15 @@ import {
   NavScreen,
   RenewalCase,
   UrgencyBucket,
+  UserProfile,
 } from '../types/segurplus';
 import { classifyUrgencyBucket } from '../utils/pb03Normalizer';
+import { NewBadge } from './NewBadge';
 
 interface RenovacionesScreenProps {
   renewals: RenewalCase[];
   expiryRules: ExpiryRuleConfig[];
+  currentUser: UserProfile;
   onToggleExpiryRule: (bucket: UrgencyBucket) => void;
   onAttendRenewalAlert: (renewalId: string) => void;
   onNavigate: (screen: NavScreen, clientId?: string) => void;
@@ -18,6 +21,11 @@ interface RenovacionesScreenProps {
   onOpenNewRenewal: () => void;
   onOpenThresholdsModal: () => void;
   onOpenAuditModal: () => void;
+  onLogSensitiveAction: (
+    action: string,
+    detail: string,
+    sensitiveEntity: string
+  ) => void;
   onOpenChannelAction: (
     channel: 'WhatsApp' | 'Llamada VoIP' | 'Email',
     contactName: string,
@@ -29,6 +37,7 @@ interface RenovacionesScreenProps {
 export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
   renewals,
   expiryRules,
+  currentUser,
   onToggleExpiryRule,
   onAttendRenewalAlert,
   onNavigate,
@@ -36,6 +45,7 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
   onOpenNewRenewal,
   onOpenThresholdsModal,
   onOpenAuditModal,
+  onLogSensitiveAction,
   onOpenChannelAction,
   onNotify,
 }) => {
@@ -112,6 +122,10 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
   }, [renewals, periodRange, urgencyFilter, tableQuery]);
 
   const handleExportReport = () => {
+    if (!currentUser.permissions.canExportSensitiveData) {
+      onNotify('Tu perfil no tiene permisos para exportar reportes.');
+      return;
+    }
     const header = [
       'Asegurado',
       'Ramo',
@@ -140,7 +154,12 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    onNotify('Reporte de renovaciones exportado en CSV.');
+    onLogSensitiveAction(
+      'Exportación de reporte de renovaciones (CSV)',
+      `Exportación de ${filteredTableRows.length} pólizas en seguimiento de renovación.`,
+      `Renovaciones (${filteredTableRows.length} pólizas)`
+    );
+    onNotify('Reporte de renovaciones exportado en CSV y auditado.');
   };
 
   return (
@@ -194,26 +213,31 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={onOpenAuditModal}
-            className="flex items-center gap-1.5 px-4 py-2 bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary rounded-lg text-[12px] font-semibold transition-all shadow-sm whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-secondary">
-              fact_check
-            </span>
-            Logs PB-02 &amp; Post-DoD
-          </button>
-          <button
-            type="button"
-            onClick={handleExportReport}
-            className="flex items-center gap-1.5 px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface rounded-lg text-[12px] font-semibold transition-all shadow-sm whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-secondary">
-              download
-            </span>
-            Exportar Reporte
-          </button>
+          {currentUser.permissions.canViewAuditLogs && (
+            <button
+              type="button"
+              onClick={onOpenAuditModal}
+              className="flex items-center gap-1.5 px-4 py-2 bg-secondary-fixed/40 hover:bg-secondary-fixed/70 text-primary rounded-lg text-[12px] font-semibold transition-all shadow-sm whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">
+                fact_check
+              </span>
+              <span>Logs PB-02 &amp; Post-DoD</span>
+              <NewBadge />
+            </button>
+          )}
+          {currentUser.permissions.canExportSensitiveData && (
+            <button
+              type="button"
+              onClick={handleExportReport}
+              className="flex items-center gap-1.5 px-4 py-2 bg-surface-container-low hover:bg-surface-container text-on-surface rounded-lg text-[12px] font-semibold transition-all shadow-sm whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px] text-secondary">
+                download
+              </span>
+              Exportar Reporte
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenNewRenewal}
@@ -652,9 +676,12 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
                 Automatizaciones
               </h2>
             </div>
-            <span className="text-[11px] text-on-surface-variant font-semibold">
-              Smart Flows
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-on-surface-variant font-semibold">
+                Motor PB-02
+              </span>
+              <NewBadge />
+            </div>
           </div>
 
           <div className="bg-surface-container-lowest p-4 rounded-xl shadow-sm flex flex-col gap-4">
@@ -676,21 +703,33 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
                       {rule.channels.join(' + ')} · {rule.escalationTarget}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={rule.enabled}
-                    onClick={() => onToggleExpiryRule(rule.bucket)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
-                      rule.enabled ? 'bg-secondary' : 'bg-surface-container-high'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-surface-container-lowest transition-transform mt-0.5 ${
-                        rule.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                  {currentUser.permissions.canManageRules ? (
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={rule.enabled}
+                      onClick={() => onToggleExpiryRule(rule.bucket)}
+                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
+                        rule.enabled ? 'bg-secondary' : 'bg-surface-container-high'
                       }`}
-                    />
-                  </button>
+                    >
+                      <span
+                        className={`inline-block h-4 w-4 transform rounded-full bg-surface-container-lowest transition-transform mt-0.5 ${
+                          rule.enabled ? 'translate-x-4.5' : 'translate-x-0.5'
+                        }`}
+                      />
+                    </button>
+                  ) : (
+                    <span
+                      className={`text-[11px] font-bold shrink-0 ${
+                        rule.enabled
+                          ? 'text-on-tertiary-container'
+                          : 'text-on-surface-variant'
+                      }`}
+                    >
+                      {rule.enabled ? 'Activa' : 'Pausada'}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -710,16 +749,19 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenThresholdsModal}
-              className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-low hover:bg-surface-container text-primary rounded-lg text-[11px] font-semibold border border-surface-container transition-all cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[16px] text-secondary">
-                tune
-              </span>
-              Configurar Reglas (30, 15 y 7 días)
-            </button>
+            {currentUser.permissions.canManageRules && (
+              <button
+                type="button"
+                onClick={onOpenThresholdsModal}
+                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 bg-surface-container-low hover:bg-surface-container text-primary rounded-lg text-[11px] font-semibold border border-surface-container transition-all cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[16px] text-secondary">
+                  tune
+                </span>
+                <span>Configurar Reglas (30, 15 y 7 días)</span>
+                <NewBadge />
+              </button>
+            )}
           </div>
 
           <div className="bg-primary-container text-on-primary p-4 rounded-xl shadow-sm flex flex-col gap-2.5">
@@ -752,9 +794,12 @@ export const RenovacionesScreen: React.FC<RenovacionesScreenProps> = ({
       <div className="w-full bg-surface-container-lowest rounded-xl shadow-sm overflow-hidden flex flex-col">
         <div className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-surface-container-low">
           <div>
-            <h3 className="font-display-heading text-[18px] font-bold text-primary tracking-tight">
-              Registro Completo de Renovaciones · Agrupación por Urgencia
-            </h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="font-display-heading text-[18px] font-bold text-primary tracking-tight">
+                Registro Completo de Renovaciones · Agrupación por Urgencia
+              </h3>
+              <NewBadge />
+            </div>
             <p className="text-[12px] text-on-surface-variant">
               Auditoría en tiempo real, filtros 7 / 15 / 30 días y asignación de agentes
             </p>

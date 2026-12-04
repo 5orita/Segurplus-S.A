@@ -4,17 +4,22 @@ import {
   ClientRecord,
   ConnectorOrigin,
   NavScreen,
+  RenewalCase,
   TimelineEntry,
+  UserProfile,
 } from '../types/segurplus';
 import {
   formatReadableTimestamp,
   sortTimelineChronologically,
 } from '../utils/pb03Normalizer';
 import { ClientAvatar } from './ClientAvatar';
+import { NewBadge } from './NewBadge';
 
 interface FichaClienteScreenProps {
   client: ClientRecord;
   allClients: ClientRecord[];
+  clientRenewals: RenewalCase[];
+  currentUser: UserProfile;
   onSelectClient: (clientId: string) => void;
   onNavigate: (screen: NavScreen, clientId?: string) => void;
   onAddInteraction: (clientId: string, entry: TimelineEntry) => void;
@@ -29,12 +34,22 @@ interface FichaClienteScreenProps {
     clientId?: string
   ) => void;
   onOpenAuditModal: () => void;
+  onLogSensitiveAction: (
+    action: string,
+    detail: string,
+    sensitiveEntity: string,
+    clientId?: string,
+    clientName?: string,
+    policyNumber?: string
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
 export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   client,
   allClients,
+  clientRenewals,
+  currentUser,
   onSelectClient,
   onNavigate,
   onAddInteraction,
@@ -42,6 +57,7 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   onAddDocument,
   onOpenChannelAction,
   onOpenAuditModal,
+  onLogSensitiveAction,
   onNotify,
 }) => {
   const [composerTab, setComposerTab] = useState<
@@ -84,6 +100,16 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
     return sortTimelineChronologically(base, sortOrder);
   }, [client.timeline, channelFilter, sortOrder]);
 
+  const latestInteraction = useMemo(
+    () => sortTimelineChronologically(client.timeline, 'desc')[0],
+    [client.timeline]
+  );
+
+  const activeAlerts = useMemo(
+    () => clientRenewals.filter((r) => r.stage !== 'renovada'),
+    [clientRenewals]
+  );
+
   const primaryPolicy = client.policies[0];
   const secondaryPolicy = client.policies[1];
 
@@ -114,13 +140,13 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
       type: composerTab,
       title: titleMap[composerTab],
       statusTag: outcome,
-      meta: `Operador: Valeria Solís${
+      meta: `Operador: ${currentUser.name}${
         scheduleFollowUp ? ' · Seguimiento 48h agendado' : ''
       }`,
       timestamp: formatReadableTimestamp(nowIso),
       occurredAt: nowIso,
       summary: subject.trim(),
-      agent: 'Valeria Solís',
+      agent: currentUser.name,
       traceId: `TRC-${composerTab.toUpperCase()}-${Date.now()
         .toString()
         .slice(-5)}`,
@@ -145,6 +171,10 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
   };
 
   const handleExportPDF = () => {
+    if (!currentUser.permissions.canExportSensitiveData) {
+      onNotify('Tu perfil no tiene permiso para exportar datos sensibles.');
+      return;
+    }
     const summaryText = [
       `SEGURPLUS - FICHA 360 CLIENTE ${client.code}`,
       `Nombre: ${client.name}`,
@@ -164,7 +194,15 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    onNotify(`Ficha de ${client.name} exportada correctamente.`);
+    onLogSensitiveAction(
+      'Exportación de ficha con datos sensibles',
+      `Exportación individual de ficha ${client.code} (${client.name}, RUT ${client.taxId}).`,
+      `RUT ${client.taxId} · Exportación Ficha`,
+      client.id,
+      client.name,
+      client.policies[0]?.policyNumber
+    );
+    onNotify(`Ficha de ${client.name} exportada y auditada.`);
   };
 
   const handleShareFicha = async () => {
@@ -228,16 +266,212 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
             <span className="material-symbols-outlined text-[18px]">share</span>
             Compartir Ficha
           </button>
-          <button
-            type="button"
-            onClick={handleExportPDF}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface text-[12px] font-semibold hover:bg-surface-container-high transition-colors shadow-sm cursor-pointer whitespace-nowrap"
-          >
-            <span className="material-symbols-outlined text-[18px]">print</span>
-            Exportar Ficha
-          </button>
+          {currentUser.permissions.canExportSensitiveData && (
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-low text-on-surface text-[12px] font-semibold hover:bg-surface-container-high transition-colors shadow-sm cursor-pointer whitespace-nowrap"
+            >
+              <span className="material-symbols-outlined text-[18px]">print</span>
+              Exportar Ficha
+            </button>
+          )}
         </div>
       </div>
+
+      {/* PB-01: Top Executive Summary for Calls & Field Sales */}
+      <section
+        aria-label="Estado de vigencia y alertas recientes del asegurado"
+        className="bg-surface-container-lowest rounded-xl p-4 lg:p-5 shadow-sm border border-surface-container flex flex-col gap-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="material-symbols-outlined text-[20px] text-secondary">
+              verified_user
+            </span>
+            <h2 className="font-display-heading text-[15px] font-bold text-primary">
+              Estado de Vigencia &amp; Alertas para Oferta en Llamada / Terreno
+            </h2>
+            <NewBadge />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChannelAction('Llamada VoIP', client.name, client.id)
+              }
+              className="px-3 py-1.5 rounded-lg bg-primary-container text-on-primary hover:bg-primary text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px]">call</span>
+              <span>Llamar ({client.phone})</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                onOpenChannelAction('WhatsApp', client.name, client.id)
+              }
+              className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-primary text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[15px] text-on-tertiary-container">
+                chat
+              </span>
+              <span>Enviar Oferta WhatsApp</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Policy Validity Status Strip */}
+          <div className="lg:col-span-7 bg-surface-container-low/75 rounded-xl p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                Vigencia de Pólizas ({client.policies.length})
+              </span>
+              <span className="text-[11px] font-semibold text-primary font-code-num tabular-nums">
+                Prima total: {formatCLP(client.annualPremium)} CLP / año
+              </span>
+            </div>
+            <div className="flex flex-col gap-2">
+              {client.policies.map((pol) => {
+                const isCritical = pol.daysLeft <= 7;
+                const isSoon = pol.daysLeft > 7 && pol.daysLeft <= 30;
+                const statusLabel = isCritical
+                  ? `Crítica · Vence en ${pol.daysLeft}d`
+                  : isSoon
+                  ? `Por renovar · Vence en ${pol.daysLeft}d`
+                  : `Vigente · ${pol.daysLeft}d restantes`;
+                const statusClass = isCritical
+                  ? 'text-error bg-error-container/45'
+                  : isSoon
+                  ? 'text-secondary bg-secondary-fixed/55'
+                  : 'text-on-tertiary-container bg-tertiary-fixed/40';
+                const statusIcon = isCritical
+                  ? 'warning'
+                  : isSoon
+                  ? 'schedule'
+                  : 'check_circle';
+
+                return (
+                  <div
+                    key={pol.id}
+                    className="p-2.5 rounded-lg bg-surface-container-lowest border border-surface-container flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-[13px] font-bold text-primary truncate">
+                          {pol.name}
+                        </span>
+                        <span className="font-code-num text-[11px] text-on-surface-variant">
+                          {pol.policyNumber}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant truncate mt-0.5">
+                        {pol.insurer} · {pol.coverageDetail} · Deducible{' '}
+                        {pol.deductible}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <span className="font-code-num text-[12px] font-bold text-primary tabular-nums whitespace-nowrap">
+                        {formatCLP(pol.annualPremium)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-bold whitespace-nowrap ${statusClass}`}
+                      >
+                        <span className="material-symbols-outlined text-[14px]">
+                          {statusIcon}
+                        </span>
+                        <span>{statusLabel}</span>
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Alerts & Latest Interaction Indicator */}
+          <div className="lg:col-span-5 bg-surface-container-low/75 rounded-xl p-3.5 flex flex-col justify-between gap-3">
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-on-surface-variant">
+                  Alertas &amp; Última Interacción
+                </span>
+                <span
+                  className={`inline-flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
+                    activeAlerts.length > 0
+                      ? 'text-error'
+                      : 'text-on-tertiary-container'
+                  }`}
+                >
+                  <span className="material-symbols-outlined text-[15px]">
+                    {activeAlerts.length > 0
+                      ? 'notifications_active'
+                      : 'verified'}
+                  </span>
+                  <span>
+                    {activeAlerts.length > 0
+                      ? `${activeAlerts.length} alerta(s) de renovación`
+                      : 'Sin alertas críticas'}
+                  </span>
+                </span>
+              </div>
+
+              {activeAlerts.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-error-container/30 border border-error/20 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[12px] font-bold text-error truncate">
+                      {activeAlerts[0].policySummary} ·{' '}
+                      {activeAlerts[0].statusBadge}
+                    </p>
+                    <p className="text-[11px] text-on-surface-variant truncate">
+                      Vence en {activeAlerts[0].daysRemaining}d · Canal:{' '}
+                      {activeAlerts[0].preferredChannel}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('renovaciones')}
+                    className="text-[11px] font-bold text-primary hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Gestionar
+                  </button>
+                </div>
+              )}
+
+              {latestInteraction && (
+                <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-surface-container flex flex-col gap-1">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-bold text-secondary">
+                      Última interacción · {latestInteraction.connectorOrigin}
+                    </span>
+                    <span className="font-code-num text-on-surface-variant tabular-nums whitespace-nowrap">
+                      {latestInteraction.timestamp}
+                    </span>
+                  </div>
+                  <p className="text-[12px] font-semibold text-primary line-clamp-1">
+                    {latestInteraction.summary || latestInteraction.title}
+                  </p>
+                  <p className="text-[11px] text-on-surface-variant">
+                    Agente: {latestInteraction.agent} · {latestInteraction.statusTag}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] pt-1 border-t border-surface-container">
+              <span className="text-on-surface-variant">
+                Consulta registrada para {currentUser.name}
+              </span>
+              <a
+                href="#historial-unificado"
+                className="font-bold text-secondary hover:underline whitespace-nowrap"
+              >
+                Ver historial completo ({client.timeline.length})
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
 
       {/* 2-Column Master Layout */}
       <div className="grid grid-cols-12 gap-6 items-start">
@@ -760,7 +994,7 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                 </div>
               </div>
               <span className="text-[11px] text-on-surface-variant font-medium">
-                Operador: Valeria Solís
+                Operador: {currentUser.name}
               </span>
             </div>
 
@@ -886,7 +1120,10 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
           </div>
 
           {/* Bitácora Cronológica Unificada (PB-03) */}
-          <div className="bg-surface-container-lowest rounded-xl p-6 shadow-sm flex flex-col gap-5">
+          <div
+            id="historial-unificado"
+            className="bg-surface-container-lowest rounded-xl p-6 shadow-sm flex flex-col gap-5"
+          >
             <div className="flex flex-col gap-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
@@ -894,6 +1131,7 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                     <h2 className="font-display-heading text-[18px] text-on-surface font-bold">
                       Historial Cronológico Unificado
                     </h2>
+                    <NewBadge />
                     <span className="text-[11px] font-semibold text-secondary">
                       · Modelo Común PB-03
                     </span>
@@ -909,13 +1147,14 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                     <button
                       type="button"
                       onClick={() => setTimelineViewMode('agil')}
-                      className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                      className={`px-2.5 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer inline-flex items-center gap-1 ${
                         timelineViewMode === 'agil'
                           ? 'bg-primary-container text-on-primary'
                           : 'text-on-surface-variant hover:text-on-surface'
                       }`}
                     >
-                      Vista Ágil
+                      <span>Vista Ágil</span>
+                      <NewBadge />
                     </button>
                     <button
                       type="button"
@@ -1008,13 +1247,16 @@ export const FichaClienteScreen: React.FC<FichaClienteScreenProps> = ({
                     </span>
                     Ingestar Chat
                   </button>
-                  <button
-                    type="button"
-                    onClick={onOpenAuditModal}
-                    className="text-[11px] font-semibold text-secondary hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    Esquema PB-03
-                  </button>
+                    {currentUser.permissions.canViewAuditLogs && (
+                      <button
+                        type="button"
+                        onClick={onOpenAuditModal}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-secondary hover:underline whitespace-nowrap cursor-pointer"
+                      >
+                        <span>Esquema PB-03</span>
+                        <NewBadge />
+                      </button>
+                    )}
                 </div>
               </div>
             </div>

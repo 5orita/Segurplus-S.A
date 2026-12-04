@@ -6,6 +6,7 @@ import {
   searchClientsByQuery,
 } from '../utils/clientSearch';
 import { ClientAvatar } from './ClientAvatar';
+import { NewBadge } from './NewBadge';
 
 interface QuickClientSearchModalProps {
   open: boolean;
@@ -132,13 +133,16 @@ export const QuickClientSearchModal: React.FC<QuickClientSearchModalProps> = ({
                 );
               })}
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="text-[11px] font-code-num text-on-surface-variant hover:text-on-surface px-2 py-1 rounded bg-surface-container-lowest cursor-pointer"
-            >
-              ESC
-            </button>
+            <div className="flex items-center gap-2">
+              <NewBadge />
+              <button
+                type="button"
+                onClick={onClose}
+                className="text-[11px] font-code-num text-on-surface-variant hover:text-on-surface px-2 py-1 rounded bg-surface-container-lowest cursor-pointer"
+              >
+                ESC
+              </button>
+            </div>
           </div>
 
           <div className="relative flex items-center">

@@ -9,7 +9,37 @@ import {
   HypothesisItem,
   NotificationItem,
   RenewalCase,
+  UserProfile,
 } from '../types/segurplus';
+
+export const USER_PROFILES: UserProfile[] = [
+  {
+    id: 'usr-valeria',
+    name: 'Valeria Solís',
+    email: 'valeria.solis@segurplus.io',
+    role: 'admin',
+    roleLabel: 'Socia Directora (Admin)',
+    permissions: {
+      canManageRules: true,
+      canViewAuditLogs: true,
+      canExportSensitiveData: true,
+      canManageAutomations: true,
+    },
+  },
+  {
+    id: 'usr-matias',
+    name: 'Matías Riquelme',
+    email: 'matias.riquelme@segurplus.io',
+    role: 'ejecutivo',
+    roleLabel: 'Ejecutivo Comercial · Sin permisos admin',
+    permissions: {
+      canManageRules: false,
+      canViewAuditLogs: false,
+      canExportSensitiveData: false,
+      canManageAutomations: false,
+    },
+  },
+];
 
 export function formatCLP(amount: number): string {
   return '$' + amount.toLocaleString('es-CL');
@@ -99,14 +129,35 @@ export const CONNECTOR_STATUS_LIST: ConnectorStatus[] = [
 
 export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
+    id: 'aud-0',
+    timestamp: '04 Dic 2026 · 08:25',
+    exactDateTime: '2026-12-04 08:25:14',
+    occurredAt: '2026-12-04T08:25:14Z',
+    module: 'Seguridad',
+    action: 'Consulta de ficha y datos sensibles (RUT / Pólizas)',
+    detail:
+      'Acceso verificado a Ficha 360° de Carlos Mendoza Silva (RUT 09283411-K, 2 pólizas activas).',
+    agent: 'Valeria Solís',
+    userId: 'usr-valeria',
+    userRole: 'Socia Directora (Admin)',
+    clientId: 'cli-carlos',
+    clientName: 'Carlos Mendoza Silva',
+    policyNumber: 'POL-2024-8849-GNP',
+    sensitiveEntity: 'RUT 09283411-K · Ficha & Pólizas',
+    traceId: 'SEC-QRY-8849-01',
+  },
+  {
     id: 'aud-1',
     timestamp: '04 Dic 2026 · 08:15',
+    exactDateTime: '2026-12-04 08:15:00',
     occurredAt: '2026-12-04T08:15:00Z',
     module: 'PB-02',
     action: 'Alerta 7 días generada al iniciar sesión',
     detail:
       'Regla T-7 detectó vencimiento de Póliza #HG-3011 (1 día restante) · Agrupada en Urgencia 7 días.',
     agent: 'Motor Reglas PB-02',
+    userId: 'sys-pb02',
+    userRole: 'Sistema Automatizado',
     clientId: 'cli-marcos',
     clientName: 'Mariana Gómez / PYME Soluciones',
     policyNumber: '#HG-3011',
@@ -116,12 +167,15 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'aud-2',
     timestamp: '04 Dic 2026 · 08:22',
-    occurredAt: '2026-12-04T08:22:00Z',
+    exactDateTime: '2026-12-04 08:22:09',
+    occurredAt: '2026-12-04T08:22:09Z',
     module: 'PB-03',
     action: 'Sincronización canal base Correo',
     detail:
       'Evento de correo normalizado al esquema común (canal, fecha/hora, resumen, agente, trazabilidad).',
     agent: 'Valeria Solís',
+    userId: 'usr-valeria',
+    userRole: 'Socia Directora (Admin)',
     clientId: 'cli-carlos',
     clientName: 'Carlos Mendoza Silva',
     policyNumber: 'POL-2024-8849-GNP',
@@ -130,12 +184,15 @@ export const INITIAL_AUDIT_LOGS: AuditLogEntry[] = [
   {
     id: 'aud-3',
     timestamp: '03 Dic 2026 · 17:40',
-    occurredAt: '2026-12-03T17:40:00Z',
+    exactDateTime: '2026-12-03 17:40:32',
+    occurredAt: '2026-12-03T17:40:32Z',
     module: 'PB-02',
     action: 'Alerta 15 días atendida en panel',
     detail:
       'Se envió comparativa preferencial T-15 por Correo + WhatsApp a Carlos Mendoza.',
     agent: 'Valeria Solís',
+    userId: 'usr-valeria',
+    userRole: 'Socia Directora (Admin)',
     clientId: 'cli-carlos',
     clientName: 'Carlos Mendoza Silva',
     policyNumber: '#AU-9941',

@@ -22,6 +22,7 @@ import {
   INITIAL_HYPOTHESES,
   INITIAL_NOTIFICATIONS,
   INITIAL_RENEWALS,
+  USER_PROFILES,
 } from './data/mockData';
 import {
   AgendaEvent,
@@ -71,6 +72,12 @@ export default function App() {
     INITIAL_NOTIFICATIONS
   );
 
+  const [currentUserId, setCurrentUserId] = useState<string>(
+    USER_PROFILES[0].id
+  );
+  const currentUser =
+    USER_PROFILES.find((u) => u.id === currentUserId) || USER_PROFILES[0];
+
   const [modal, setModal] = useState<ActiveModal>(null);
   const [quickSearchOpen, setQuickSearchOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -94,28 +101,149 @@ export default function App() {
   }, []);
 
   const appendAuditLog = useCallback(
-    (entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'occurredAt'>) => {
-      const nowIso = new Date().toISOString();
+    (
+      entry: Omit<
+        AuditLogEntry,
+        'id' | 'timestamp' | 'exactDateTime' | 'occurredAt' | 'userId' | 'userRole'
+      > & { userId?: string; userRole?: string }
+    ) => {
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      const exactDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       const newLog: AuditLogEntry = {
         ...entry,
+        agent: entry.agent || currentUser.name,
+        userId: entry.userId || currentUser.id,
+        userRole: entry.userRole || currentUser.roleLabel,
         id: `aud-${Date.now()}-${Math.floor(Math.random() * 999)}`,
         timestamp: formatReadableTimestamp(nowIso),
+        exactDateTime,
         occurredAt: nowIso,
       };
       setAuditLogs((prev) => [newLog, ...prev]);
     },
-    []
+    [currentUser]
+  );
+
+  const logSensitiveQuery = useCallback(
+    (targetClient: ClientRecord, sourceContext: string) => {
+      const traceId = `SEC-QRY-${targetClient.code.replace('#', '')}-${Date.now()
+        .toString()
+        .slice(-4)}`;
+      appendAuditLog({
+        module: 'Seguridad',
+        action: 'Consulta de ficha con datos sensibles (RUT / Pólizas)',
+        detail: `${sourceContext}: consulta de ${targetClient.name} (RUT ${targetClient.taxId}, ${targetClient.policies.length} póliza(s)).`,
+        agent: currentUser.name,
+        userId: currentUser.id,
+        userRole: currentUser.roleLabel,
+        clientId: targetClient.id,
+        clientName: targetClient.name,
+        policyNumber: targetClient.policies[0]?.policyNumber,
+        sensitiveEntity: `RUT ${targetClient.taxId} · Ficha & Pólizas`,
+        traceId,
+      });
+    },
+    [appendAuditLog, currentUser]
+  );
+
+  const logSensitiveAction = useCallback(
+    (
+      action: string,
+      detail: string,
+      sensitiveEntity: string,
+      clientId?: string,
+      clientName?: string,
+      policyNumber?: string
+    ) => {
+      appendAuditLog({
+        module: 'Seguridad',
+        action,
+        detail,
+        agent: currentUser.name,
+        userId: currentUser.id,
+        userRole: currentUser.roleLabel,
+        clientId,
+        clientName,
+        policyNumber,
+        sensitiveEntity,
+        traceId: `SEC-ACT-${Date.now().toString().slice(-5)}`,
+      });
+    },
+    [appendAuditLog, currentUser]
+  );
+
+  const handleSwitchUser = useCallback(
+    (userId: string) => {
+      const nextUser = USER_PROFILES.find((u) => u.id === userId);
+      if (!nextUser) return;
+      setCurrentUserId(userId);
+      setModal((prev) => {
+        if (!prev) return null;
+        if (
+          (prev.type === 'thresholds' && !nextUser.permissions.canManageRules) ||
+          (prev.type === 'traceability' &&
+            !nextUser.permissions.canViewAuditLogs) ||
+          ((prev.type === 'broker-bot' ||
+            prev.type === 'new-automation' ||
+            prev.type === 'new-campaign' ||
+            prev.type === 'budget-sim') &&
+            !nextUser.permissions.canManageAutomations)
+        ) {
+          return null;
+        }
+        return prev;
+      });
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const pad = (n: number) => n.toString().padStart(2, '0');
+      const exactDateTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+      setAuditLogs((prev) => [
+        {
+          id: `aud-${Date.now()}-${Math.floor(Math.random() * 999)}`,
+          timestamp: formatReadableTimestamp(nowIso),
+          exactDateTime,
+          occurredAt: nowIso,
+          module: 'Seguridad',
+          action: 'Cambio de sesión / perfil RBAC',
+          detail: `Sesión iniciada como ${nextUser.name} (${nextUser.roleLabel}).`,
+          agent: nextUser.name,
+          userId: nextUser.id,
+          userRole: nextUser.roleLabel,
+          sensitiveEntity: `Perfil ${nextUser.role}`,
+          traceId: `SEC-SES-${Date.now().toString().slice(-4)}`,
+        },
+        ...prev,
+      ]);
+      showToast(
+        `Sesión activa: ${nextUser.name} (${
+          nextUser.role === 'admin'
+            ? 'con permisos administrativos'
+            : 'sin permisos administrativos'
+        }).`
+      );
+    },
+    [showToast]
   );
 
   const handleNavigate = useCallback(
     (screen: NavScreen, clientId?: string) => {
+      const targetId = clientId || selectedClientId;
       if (clientId) {
         setSelectedClientId(clientId);
+      }
+      if (screen === 'ficha') {
+        const targetClient =
+          clients.find((c) => c.id === targetId) || clients[0];
+        if (targetClient) {
+          logSensitiveQuery(targetClient, 'Acceso a Ficha 360°');
+        }
       }
       setActiveScreen(screen);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
-    []
+    [clients, logSensitiveQuery, selectedClientId]
   );
 
   const selectedClient =
@@ -163,7 +291,7 @@ export default function App() {
             source: 'email_connector',
             messageId: `${Date.now().toString().slice(-4)}-${targetClient.code.replace('#', '')}`,
             sentAtIso: nowIso,
-            fromAgent: 'Valeria Solís',
+            fromAgent: currentUser.name,
             subject: `Sincronización Correo · Seguimiento ${policyRef}`,
             snippet: `Correo histórico importado y normalizado al esquema PB-03 para ${targetClient.name} (${policyRef}).`,
             recipientEmail: targetClient.email,
@@ -173,7 +301,7 @@ export default function App() {
             source: 'whatsapp_connector',
             conversationId: `${Date.now().toString().slice(-4)}-WA`,
             createdAtIso: nowIso,
-            operatorName: 'Valeria Solís',
+            operatorName: currentUser.name,
             templateName: 'seguimiento_atencion_agil',
             messageText: `Confirmación de seguimiento vía Chat WhatsApp para póliza ${policyRef}.`,
             clientReply: '"Recibido, muchas gracias por la gestión rápida."',
@@ -247,7 +375,7 @@ export default function App() {
       module: 'PB-02',
       action: `Alerta ${bucket} atendida por agente`,
       detail: `Atención registrada para ${target.clientName} (${target.policyNumber}, vence en ${target.daysRemaining} días).`,
-      agent: 'Valeria Solís',
+      agent: currentUser.name,
       clientId: target.clientId,
       clientName: target.clientName,
       policyNumber: target.policyNumber,
@@ -280,7 +408,7 @@ export default function App() {
       module: 'PB-02',
       action: 'Notificación de sesión atendida',
       detail: notif.title,
-      agent: 'Valeria Solís',
+      agent: currentUser.name,
       clientId: notif.clientId,
       policyNumber: notif.policyNumber,
       urgencyBucket: notif.urgencyBucket,
@@ -290,6 +418,10 @@ export default function App() {
   };
 
   const handleToggleExpiryRule = (bucket: UrgencyBucket) => {
+    if (!currentUser.permissions.canManageRules) {
+      showToast('Sin permisos administrativos para modificar reglas.');
+      return;
+    }
     const targetRule = expiryRules.find((r) => r.bucket === bucket);
     if (!targetRule) return;
     const nextEnabled = !targetRule.enabled;
@@ -302,7 +434,7 @@ export default function App() {
         nextEnabled ? 'activada' : 'pausada'
       }`,
       detail: `Cambio en motor de reglas de vencimiento: ${targetRule.title}.`,
-      agent: 'Valeria Solís',
+      agent: currentUser.name,
       urgencyBucket: bucket,
       traceId: `LOG-PB02-RULE-${bucket.toUpperCase()}`,
     });
@@ -314,6 +446,10 @@ export default function App() {
   };
 
   const handleSaveExpiryRules = (updatedRules: ExpiryRuleConfig[]) => {
+    if (!currentUser.permissions.canManageRules) {
+      showToast('Sin permisos administrativos para guardar reglas.');
+      return;
+    }
     setExpiryRules(updatedRules);
     appendAuditLog({
       module: 'PB-02',
@@ -326,7 +462,7 @@ export default function App() {
             })`
         )
         .join(' · '),
-      agent: 'Valeria Solís',
+      agent: currentUser.name,
       traceId: `LOG-PB02-CFG-${Date.now().toString().slice(-4)}`,
     });
     showToast(
@@ -343,7 +479,7 @@ export default function App() {
       module: 'PB-02',
       action: 'Validación Post-DoD & Demo Sprint 2 ejecutada',
       detail: `Resultado de pruebas integradas PB-02/PB-03: ${passedCount}/${totalCount} criterios aprobados. Canales base operativos; telefonía y redes en Ciclo 3.`,
-      agent: 'Valeria Solís · QA',
+      agent: `${currentUser.name} · QA`,
       traceId,
     });
     showToast(
@@ -372,7 +508,7 @@ export default function App() {
         module: 'PB-02',
         action: 'Póliza renovada y alerta cerrada',
         detail: `Renovación confirmada para ${target.clientName} (${target.policyNumber}).`,
-        agent: 'Valeria Solís',
+        agent: currentUser.name,
         clientId: target.clientId,
         clientName: target.clientName,
         policyNumber: target.policyNumber,
@@ -383,6 +519,10 @@ export default function App() {
   };
 
   const handleToggleAutomation = (id: string) => {
+    if (!currentUser.permissions.canManageAutomations) {
+      showToast('Sin permisos administrativos para gestionar automatizaciones.');
+      return;
+    }
     setAutomations((prev) =>
       prev.map((rule) =>
         rule.id === id ? { ...rule, active: !rule.active } : rule
@@ -424,12 +564,12 @@ export default function App() {
         type: typeMap[channel],
         title: `${channel} Directo · ${contactName}`,
         statusTag: 'Enviado / Registrado PB-03',
-        meta: 'Operador: Valeria Solís',
+        meta: `Operador: ${currentUser.name}`,
         timestamp: formatReadableTimestamp(nowIso),
         occurredAt: nowIso,
         summary:
           message.length > 72 ? `${message.slice(0, 72)}...` : message,
-        agent: 'Valeria Solís',
+        agent: currentUser.name,
         traceId: `TRC-${typeMap[channel].toUpperCase()}-${Date.now()
           .toString()
           .slice(-5)}`,
@@ -449,11 +589,18 @@ export default function App() {
         onPeriodChange={setPeriod}
         clients={clients}
         notifications={notifications}
+        currentUser={currentUser}
+        allUsers={USER_PROFILES}
+        onSwitchUser={handleSwitchUser}
         onMarkAllRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })))
         }
         onAttendNotification={handleAttendNotification}
-        onOpenAuditModal={() => setModal({ type: 'traceability' })}
+        onOpenAuditModal={() => {
+          if (currentUser.permissions.canViewAuditLogs) {
+            setModal({ type: 'traceability' });
+          }
+        }}
         onOpenSupport={() => setModal({ type: 'support' })}
         onOpenQuickSearch={() => setQuickSearchOpen(true)}
       >
@@ -464,11 +611,20 @@ export default function App() {
             renewals={renewals}
             expiryRules={expiryRules}
             auditLogsCount={auditLogs.length}
+            currentUser={currentUser}
             agendaEvents={agendaEvents}
             onNavigate={handleNavigate}
             onAttendRenewalAlert={handleAttendRenewalAlert}
-            onOpenRulesModal={() => setModal({ type: 'thresholds' })}
-            onOpenAuditModal={() => setModal({ type: 'traceability' })}
+            onOpenRulesModal={() => {
+              if (currentUser.permissions.canManageRules) {
+                setModal({ type: 'thresholds' });
+              }
+            }}
+            onOpenAuditModal={() => {
+              if (currentUser.permissions.canViewAuditLogs) {
+                setModal({ type: 'traceability' });
+              }
+            }}
             onOpenQuote={() => setModal({ type: 'quote' })}
             onOpenNewProspect={() =>
               setModal({ type: 'new-client', defaultStatus: 'prospecto' })
@@ -490,15 +646,25 @@ export default function App() {
         {activeScreen === 'clientes' && (
           <ClientesScreen
             clients={clients}
+            currentUser={currentUser}
             onNavigate={handleNavigate}
             onOpenNewClient={() =>
               setModal({ type: 'new-client', defaultStatus: 'cliente' })
             }
-            onOpenTraceability={() => setModal({ type: 'traceability' })}
+            onOpenTraceability={() => {
+              if (currentUser.permissions.canViewAuditLogs) {
+                setModal({ type: 'traceability' });
+              }
+            }}
+            onLogSensitiveAction={logSensitiveAction}
             onOpenChannelAction={(channel, contactName, clientId) =>
               setModal({ type: 'channel', channel, contactName, clientId })
             }
-            onOpenBrokerBotConfig={() => setModal({ type: 'broker-bot' })}
+            onOpenBrokerBotConfig={() => {
+              if (currentUser.permissions.canManageAutomations) {
+                setModal({ type: 'broker-bot' });
+              }
+            }}
             onNotify={showToast}
           />
         )}
@@ -507,7 +673,20 @@ export default function App() {
           <FichaClienteScreen
             client={selectedClient}
             allClients={clients}
-            onSelectClient={(id) => setSelectedClientId(id)}
+            clientRenewals={renewals.filter(
+              (r) => r.clientId === selectedClient.id
+            )}
+            currentUser={currentUser}
+            onSelectClient={(id) => {
+              setSelectedClientId(id);
+              const nextClient = clients.find((c) => c.id === id);
+              if (nextClient) {
+                logSensitiveQuery(
+                  nextClient,
+                  'Cambio de cliente en Ficha 360°'
+                );
+              }
+            }}
             onNavigate={handleNavigate}
             onAddInteraction={handleAddInteraction}
             onSyncBaseChannel={handleSyncBaseChannel}
@@ -515,7 +694,12 @@ export default function App() {
             onOpenChannelAction={(channel, contactName, clientId) =>
               setModal({ type: 'channel', channel, contactName, clientId })
             }
-            onOpenAuditModal={() => setModal({ type: 'traceability' })}
+            onOpenAuditModal={() => {
+              if (currentUser.permissions.canViewAuditLogs) {
+                setModal({ type: 'traceability' });
+              }
+            }}
+            onLogSensitiveAction={logSensitiveAction}
             onNotify={showToast}
           />
         )}
@@ -524,13 +708,23 @@ export default function App() {
           <RenovacionesScreen
             renewals={renewals}
             expiryRules={expiryRules}
+            currentUser={currentUser}
             onToggleExpiryRule={handleToggleExpiryRule}
             onAttendRenewalAlert={handleAttendRenewalAlert}
             onNavigate={handleNavigate}
             onMarkRenewed={handleMarkRenewed}
             onOpenNewRenewal={() => setModal({ type: 'new-policy' })}
-            onOpenThresholdsModal={() => setModal({ type: 'thresholds' })}
-            onOpenAuditModal={() => setModal({ type: 'traceability' })}
+            onOpenThresholdsModal={() => {
+              if (currentUser.permissions.canManageRules) {
+                setModal({ type: 'thresholds' });
+              }
+            }}
+            onOpenAuditModal={() => {
+              if (currentUser.permissions.canViewAuditLogs) {
+                setModal({ type: 'traceability' });
+              }
+            }}
+            onLogSensitiveAction={logSensitiveAction}
             onOpenChannelAction={(channel, contactName, clientId) =>
               setModal({ type: 'channel', channel, contactName, clientId })
             }
@@ -543,15 +737,29 @@ export default function App() {
             campaigns={campaigns}
             automations={automations}
             hypotheses={hypotheses}
+            currentUser={currentUser}
             onToggleAutomation={handleToggleAutomation}
             onAddHypothesis={(h) => setHypotheses((prev) => [h, ...prev])}
-            onOpenNewCampaign={() => setModal({ type: 'new-campaign' })}
-            onOpenNewAutomation={() => setModal({ type: 'new-automation' })}
+            onOpenNewCampaign={() => {
+              if (currentUser.permissions.canManageAutomations) {
+                setModal({ type: 'new-campaign' });
+              }
+            }}
+            onOpenNewAutomation={() => {
+              if (currentUser.permissions.canManageAutomations) {
+                setModal({ type: 'new-automation' });
+              }
+            }}
             onOpenCampaignTemplates={() => setModal({ type: 'campaign-kit' })}
-            onOpenBudgetSimulator={() => setModal({ type: 'budget-sim' })}
+            onOpenBudgetSimulator={() => {
+              if (currentUser.permissions.canManageAutomations) {
+                setModal({ type: 'budget-sim' });
+              }
+            }}
             onOpenCampaignDetails={(campaign) =>
               setModal({ type: 'campaign-detail', campaign })
             }
+            onLogSensitiveAction={logSensitiveAction}
             onNotify={showToast}
           />
         )}
@@ -563,6 +771,7 @@ export default function App() {
         renewals={renewals}
         expiryRules={expiryRules}
         auditLogs={auditLogs}
+        currentUser={currentUser}
         onSaveExpiryRules={handleSaveExpiryRules}
         onRunSprint2Validation={handleRunSprint2Validation}
         onClose={() => setModal(null)}

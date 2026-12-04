@@ -9,11 +9,13 @@ import {
   ExpiryRuleConfig,
   RamoType,
   RenewalCase,
+  UserProfile,
 } from '../types/segurplus';
 import {
   formatReadableTimestamp,
   sortTimelineChronologically,
 } from '../utils/pb03Normalizer';
+import { NewBadge } from './NewBadge';
 
 export type ActiveModal =
   | null
@@ -47,6 +49,7 @@ interface ActionModalsProps {
   renewals: RenewalCase[];
   expiryRules: ExpiryRuleConfig[];
   auditLogs: AuditLogEntry[];
+  currentUser: UserProfile;
   onSaveExpiryRules: (rules: ExpiryRuleConfig[]) => void;
   onRunSprint2Validation: (passedCount: number, totalCount: number) => void;
   onClose: () => void;
@@ -70,6 +73,7 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
   renewals,
   expiryRules,
   auditLogs,
+  currentUser,
   onSaveExpiryRules,
   onRunSprint2Validation,
   onClose,
@@ -138,7 +142,7 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
     'logs'
   );
   const [auditModuleFilter, setAuditModuleFilter] = useState<
-    'all' | 'PB-02' | 'PB-03'
+    'all' | 'Seguridad' | 'PB-02' | 'PB-03'
   >('all');
   const [validationExecutedAt, setValidationExecutedAt] = useState<
     string | null
@@ -151,6 +155,18 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
   }, [modal, expiryRules]);
 
   if (!modal) return null;
+
+  const isAdminOnlyBlocked =
+    (modal.type === 'thresholds' && !currentUser.permissions.canManageRules) ||
+    (modal.type === 'traceability' &&
+      !currentUser.permissions.canViewAuditLogs) ||
+    ((modal.type === 'broker-bot' ||
+      modal.type === 'new-automation' ||
+      modal.type === 'new-campaign' ||
+      modal.type === 'budget-sim') &&
+      !currentUser.permissions.canManageAutomations);
+
+  if (isAdminOnlyBlocked) return null;
 
   const baseRate =
     quoteRamo === 'Autos'
@@ -189,38 +205,43 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
       >
         {/* Modal Header */}
         <div className="px-6 py-4 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
-          <h3 className="font-display-heading text-[18px] font-bold text-primary">
-            {modal.type === 'quote' && 'Cotizador Rápido Multicompañía'}
-            {modal.type === 'new-client' &&
-              (modal.defaultStatus === 'prospecto'
-                ? 'Registrar Nuevo Prospecto'
-                : 'Nuevo Registro en Cartera')}
-            {modal.type === 'new-policy' && 'Emitir Póliza / Renovación Manual'}
-            {modal.type === 'schedule' && 'Agendar Cita de Seguimiento'}
-            {modal.type === 'channel' &&
-              `${modal.channel} · ${modal.contactName}`}
-            {modal.type === 'operative' &&
-              (modal.section === 'endosos'
-                ? 'Endosos & Cambios de Póliza'
-                : modal.section === 'siniestro'
-                ? 'Reportar Siniestro 24/7'
-                : modal.section === 'cobranza'
-                ? 'Cobranza & Recibos Pendientes'
-                : 'Portal de Aseguradoras & Core ERP')}
-            {modal.type === 'campaign-kit' &&
-              'Kit Comercial: Campaña Hogar Seguro 2024'}
-            {modal.type === 'new-campaign' && 'Crear Nueva Campaña Comercial'}
-            {modal.type === 'new-automation' &&
-              'Nueva Secuencia de Automatización'}
-            {modal.type === 'thresholds' &&
-              'Motor de Reglas de Vencimiento (30, 15 y 7 días · PB-02)'}
-            {modal.type === 'budget-sim' && 'Simulador de Presupuesto & ROI'}
-            {modal.type === 'traceability' &&
-              'Auditoría, Esquema PB-03 & Validación Sprint 2'}
-            {modal.type === 'broker-bot' &&
-              'Disparadores WhatsApp Business Gateway'}
-            {modal.type === 'support' && 'Soporte Técnico Broker Segurplus'}
-            {modal.type === 'campaign-detail' && modal.campaign.name}
+          <h3 className="font-display-heading text-[18px] font-bold text-primary flex items-center gap-2 flex-wrap">
+            <span>
+              {modal.type === 'quote' && 'Cotizador Rápido Multicompañía'}
+              {modal.type === 'new-client' &&
+                (modal.defaultStatus === 'prospecto'
+                  ? 'Registrar Nuevo Prospecto'
+                  : 'Nuevo Registro en Cartera')}
+              {modal.type === 'new-policy' && 'Emitir Póliza / Renovación Manual'}
+              {modal.type === 'schedule' && 'Agendar Cita de Seguimiento'}
+              {modal.type === 'channel' &&
+                `${modal.channel} · ${modal.contactName}`}
+              {modal.type === 'operative' &&
+                (modal.section === 'endosos'
+                  ? 'Endosos & Cambios de Póliza'
+                  : modal.section === 'siniestro'
+                  ? 'Reportar Siniestro 24/7'
+                  : modal.section === 'cobranza'
+                  ? 'Cobranza & Recibos Pendientes'
+                  : 'Portal de Aseguradoras & Core ERP')}
+              {modal.type === 'campaign-kit' &&
+                'Kit Comercial: Campaña Hogar Seguro 2024'}
+              {modal.type === 'new-campaign' && 'Crear Nueva Campaña Comercial'}
+              {modal.type === 'new-automation' &&
+                'Nueva Secuencia de Automatización'}
+              {modal.type === 'thresholds' &&
+                'Motor de Reglas de Vencimiento (30, 15 y 7 días · PB-02)'}
+              {modal.type === 'budget-sim' && 'Simulador de Presupuesto & ROI'}
+              {modal.type === 'traceability' &&
+                'Auditoría, Esquema PB-03 & Validación Sprint 2'}
+              {modal.type === 'broker-bot' &&
+                'Disparadores WhatsApp Business Gateway'}
+              {modal.type === 'support' && 'Soporte Técnico Broker Segurplus'}
+              {modal.type === 'campaign-detail' && modal.campaign.name}
+            </span>
+            {(modal.type === 'thresholds' || modal.type === 'traceability') && (
+              <NewBadge />
+            )}
           </h3>
           <button
             type="button"
@@ -398,11 +419,11 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                         type: 'nota',
                         title: 'Alta de Registro en Segurplus',
                         statusTag: 'Completado',
-                        meta: 'Operador: Valeria Solís',
+                        meta: `Operador: ${currentUser.name}`,
                         timestamp: formatReadableTimestamp(nowIso),
                         occurredAt: nowIso,
                         summary: `Registro incorporado al directorio en el ramo ${clientRamo}.`,
-                        agent: 'Valeria Solís',
+                        agent: currentUser.name,
                         traceId: `TR-CORE-${Math.floor(1000 + Math.random() * 8999)}`,
                         connectorOrigin: 'Core Segurplus',
                         body: `Registro incorporado al directorio en el ramo ${clientRamo}.`,
@@ -1299,26 +1320,43 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                   'Validaciones adicionales de permisos OAuth/CDR y formato documentadas sin bloquear el cierre de PB-02.',
                 passed: pendingCycle3Documented,
               },
+              {
+                id: 'chk-6',
+                title:
+                  'Seguridad · Logs inequívocos de consulta sensible y RBAC',
+                detail: `${auditLogs.filter((l) => l.module === 'Seguridad').length} consultas sensibles registradas con usuario, ID, rol y fecha/hora exacta; opciones admin restringidas por rol.`,
+                passed: auditLogs.some(
+                  (l) =>
+                    l.module === 'Seguridad' &&
+                    Boolean(l.userId && l.exactDateTime && l.agent)
+                ),
+              },
             ];
             const passedTotal = integrationChecks.filter((c) => c.passed).length;
 
             const handleExportAuditCsv = () => {
               const header = [
-                'Fecha_Hora',
+                'Fecha_Hora_Exacta',
                 'Modulo',
                 'Accion',
+                'Entidad_Sensible',
                 'Detalle',
-                'Agente',
+                'Usuario',
+                'ID_Usuario',
+                'Rol',
                 'Cliente',
                 'Poliza',
                 'Trace_ID',
               ];
               const rows = filteredLogs.map((l) => [
-                `"${l.timestamp}"`,
+                `"${l.exactDateTime}"`,
                 l.module,
                 `"${l.action}"`,
+                `"${l.sensitiveEntity || '-'}"`,
                 `"${l.detail}"`,
                 `"${l.agent}"`,
+                l.userId,
+                `"${l.userRole}"`,
                 `"${l.clientName || '-'}"`,
                 l.policyNumber || '-',
                 l.traceId,
@@ -1384,19 +1422,26 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                 {auditTab === 'logs' && (
                   <div className="flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-1">
-                        {(['all', 'PB-02', 'PB-03'] as const).map((mod) => (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {(
+                          [
+                            { id: 'all', label: 'Todos' },
+                            { id: 'Seguridad', label: 'Seguridad · Consultas' },
+                            { id: 'PB-02', label: 'PB-02' },
+                            { id: 'PB-03', label: 'PB-03' },
+                          ] as const
+                        ).map((mod) => (
                           <button
-                            key={mod}
+                            key={mod.id}
                             type="button"
-                            onClick={() => setAuditModuleFilter(mod)}
-                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
-                              auditModuleFilter === mod
+                            onClick={() => setAuditModuleFilter(mod.id)}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer whitespace-nowrap ${
+                              auditModuleFilter === mod.id
                                 ? 'bg-secondary text-on-secondary'
                                 : 'bg-surface-container-low text-on-surface-variant'
                             }`}
                           >
-                            {mod === 'all' ? 'Todos' : mod}
+                            {mod.label}
                           </button>
                         ))}
                       </div>
@@ -1416,10 +1461,10 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                       <table className="w-full text-left border-collapse text-[12px]">
                         <thead className="sticky top-0 bg-surface-container-low">
                           <tr className="text-on-surface-variant text-[10px] font-semibold uppercase tracking-wider">
-                            <th className="py-2.5 px-3">Fecha / Hora</th>
+                            <th className="py-2.5 px-3">Fecha / Hora Exacta</th>
                             <th className="py-2.5 px-3">Módulo</th>
-                            <th className="py-2.5 px-3">Evento &amp; Detalle</th>
-                            <th className="py-2.5 px-3">Agente</th>
+                            <th className="py-2.5 px-3">Evento &amp; Entidad Sensible</th>
+                            <th className="py-2.5 px-3">Usuario / Rol</th>
                             <th className="py-2.5 px-3 text-right">
                               Trazabilidad
                             </th>
@@ -1432,10 +1477,23 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                               className="hover:bg-surface-container-low/40"
                             >
                               <td className="py-2.5 px-3 font-code-num text-[11px] text-on-surface-variant whitespace-nowrap tabular-nums">
-                                {log.timestamp}
+                                <span className="font-semibold text-primary block">
+                                  {log.exactDateTime}
+                                </span>
+                                <span className="text-[10px]">
+                                  {log.timestamp}
+                                </span>
                               </td>
-                              <td className="py-2.5 px-3 font-code-num font-bold text-secondary whitespace-nowrap">
-                                {log.module}
+                              <td className="py-2.5 px-3 font-code-num font-bold whitespace-nowrap">
+                                <span
+                                  className={
+                                    log.module === 'Seguridad'
+                                      ? 'text-error'
+                                      : 'text-secondary'
+                                  }
+                                >
+                                  {log.module}
+                                </span>
                                 {log.urgencyBucket
                                   ? ` · ${log.urgencyBucket}`
                                   : ''}
@@ -1444,12 +1502,22 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                                 <span className="font-semibold text-primary block">
                                   {log.action}
                                 </span>
+                                {log.sensitiveEntity && (
+                                  <span className="font-code-num text-[10px] font-semibold text-secondary block">
+                                    Dato consultado: {log.sensitiveEntity}
+                                  </span>
+                                )}
                                 <span className="text-[11px] text-on-surface-variant">
                                   {log.detail}
                                 </span>
                               </td>
-                              <td className="py-2.5 px-3 text-on-surface-variant whitespace-nowrap">
-                                {log.agent}
+                              <td className="py-2.5 px-3 whitespace-nowrap">
+                                <span className="font-semibold text-primary block">
+                                  {log.agent}
+                                </span>
+                                <span className="text-[10px] text-on-surface-variant font-code-num">
+                                  {log.userId} · {log.userRole}
+                                </span>
                               </td>
                               <td className="py-2.5 px-3 text-right font-code-num text-[11px] text-primary whitespace-nowrap">
                                 {log.traceId}
@@ -1465,8 +1533,9 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                 {auditTab === 'schema' && (
                   <div className="flex flex-col gap-4">
                     <div className="p-4 rounded-xl bg-surface-container-low border border-surface-container">
-                      <h4 className="text-[13px] font-bold text-primary mb-2">
-                        Modelo Común de Interacción (PB-03)
+                      <h4 className="text-[13px] font-bold text-primary mb-2 flex items-center gap-2">
+                        <span>Modelo Común de Interacción (PB-03)</span>
+                        <NewBadge />
                       </h4>
                       <p className="text-[12px] text-on-surface-variant mb-3">
                         Unifica registros heterogéneos de Correo, Chat y canales futuros antes de persistir en el historial cronológico:
@@ -1532,8 +1601,9 @@ export const ActionModals: React.FC<ActionModalsProps> = ({
                   <div className="flex flex-col gap-3">
                     <div className="p-3.5 rounded-xl bg-secondary-fixed/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div>
-                        <span className="text-[13px] font-bold text-primary block">
-                          Validación Post-DoD &amp; Preparación Demo Sprint 2
+                        <span className="text-[13px] font-bold text-primary flex items-center gap-2">
+                          <span>Validación Post-DoD &amp; Preparación Demo Sprint 2</span>
+                          <NewBadge />
                         </span>
                         <span className="text-[11px] text-on-surface-variant">
                           PB-02 cerrado al 100% · PB-03 operativo en canales base Correo y Chat ·{' '}

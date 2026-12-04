@@ -3,12 +3,14 @@ import {
   AutomationRule,
   CampaignItem,
   HypothesisItem,
+  UserProfile,
 } from '../types/segurplus';
 
 interface CampanasScreenProps {
   campaigns: CampaignItem[];
   automations: AutomationRule[];
   hypotheses: HypothesisItem[];
+  currentUser: UserProfile;
   onToggleAutomation: (id: string) => void;
   onAddHypothesis: (item: HypothesisItem) => void;
   onOpenNewCampaign: () => void;
@@ -16,6 +18,11 @@ interface CampanasScreenProps {
   onOpenCampaignTemplates: () => void;
   onOpenBudgetSimulator: () => void;
   onOpenCampaignDetails: (campaign: CampaignItem) => void;
+  onLogSensitiveAction: (
+    action: string,
+    detail: string,
+    sensitiveEntity: string
+  ) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -59,6 +66,7 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
   campaigns,
   automations,
   hypotheses,
+  currentUser,
   onToggleAutomation,
   onAddHypothesis,
   onOpenNewCampaign,
@@ -66,6 +74,7 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
   onOpenCampaignTemplates,
   onOpenBudgetSimulator,
   onOpenCampaignDetails,
+  onLogSensitiveAction,
   onNotify,
 }) => {
   const [timeframe, setTimeframe] = useState<'month' | 'quarter' | 'year'>(
@@ -121,6 +130,10 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
   );
 
   const handleExportCampaigns = () => {
+    if (!currentUser.permissions.canExportSensitiveData) {
+      onNotify('Tu perfil no tiene permisos para exportar analítica.');
+      return;
+    }
     const header = [
       'Campana',
       'Canales',
@@ -147,7 +160,12 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    onNotify('Analítica de campañas exportada en CSV.');
+    onLogSensitiveAction(
+      'Exportación de analítica de campañas (CSV)',
+      `Exportación de ${filteredCampaigns.length} campañas.`,
+      `Campañas (${filteredCampaigns.length} registros)`
+    );
+    onNotify('Analítica de campañas exportada en CSV y auditada.');
   };
 
   const handleSubmitHypothesis = () => {
@@ -163,7 +181,7 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
       priority: 'Alta',
       impact: hypImpact.trim(),
       status: 'En Análisis',
-      author: 'Valeria Solís',
+      author: currentUser.name,
       icon: 'lightbulb',
     };
     onAddHypothesis(newHyp);
@@ -232,16 +250,18 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
             Filtros Avanzados
           </button>
 
-          <button
-            type="button"
-            onClick={onOpenNewCampaign}
-            className="h-10 px-4 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all flex items-center gap-2 text-[12px] font-semibold shadow-md whitespace-nowrap cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              add_circle
-            </span>
-            + Nueva Campaña
-          </button>
+          {currentUser.permissions.canManageAutomations && (
+            <button
+              type="button"
+              onClick={onOpenNewCampaign}
+              className="h-10 px-4 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all flex items-center gap-2 text-[12px] font-semibold shadow-md whitespace-nowrap cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                add_circle
+              </span>
+              + Nueva Campaña
+            </button>
+          )}
         </div>
       </div>
 
@@ -686,16 +706,18 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
                 className="h-9 pl-9 pr-3 text-[12px] bg-surface-container-low rounded-lg focus:outline-none focus:ring-1 focus:ring-secondary/40 text-on-surface"
               />
             </div>
-            <button
-              type="button"
-              onClick={handleExportCampaigns}
-              className="h-9 px-3 bg-surface-container-low text-on-surface hover:bg-surface-container-high rounded-lg text-[12px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-            >
-              <span className="material-symbols-outlined text-[16px]">
-                file_download
-              </span>
-              Exportar CSV
-            </button>
+            {currentUser.permissions.canExportSensitiveData && (
+              <button
+                type="button"
+                onClick={handleExportCampaigns}
+                className="h-9 px-3 bg-surface-container-low text-on-surface hover:bg-surface-container-high rounded-lg text-[12px] font-semibold flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <span className="material-symbols-outlined text-[16px]">
+                  file_download
+                </span>
+                Exportar CSV
+              </button>
+            )}
           </div>
         </div>
 
@@ -861,16 +883,18 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
                 <strong className="text-primary font-code-num">41.2%</strong>
               </span>
             </div>
-            <button
-              type="button"
-              onClick={onOpenNewAutomation}
-              className="h-10 px-4 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all flex items-center gap-2 text-[12px] font-semibold shadow-sm whitespace-nowrap cursor-pointer"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                add_circle
-              </span>
-              + Nueva Automatización
-            </button>
+            {currentUser.permissions.canManageAutomations && (
+              <button
+                type="button"
+                onClick={onOpenNewAutomation}
+                className="h-10 px-4 rounded-lg bg-primary-container text-on-primary hover:bg-primary transition-all flex items-center gap-2 text-[12px] font-semibold shadow-sm whitespace-nowrap cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px]">
+                  add_circle
+                </span>
+                + Nueva Automatización
+              </button>
+            )}
           </div>
         </div>
 
@@ -939,36 +963,38 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onNotify(
-                      `Reglas activas de "${rule.title}": frecuencia máxima 1 envío cada 15 días.`
-                    )
-                  }
-                  className="h-8 px-3 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high text-[12px] font-semibold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
-                >
-                  <span className="material-symbols-outlined text-[16px]">
-                    tune
-                  </span>
-                  Reglas
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onToggleAutomation(rule.id)}
-                  className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
-                    rule.active
-                      ? 'bg-surface-container-high hover:bg-surface-container-highest text-primary'
-                      : 'bg-secondary text-on-primary hover:bg-primary-container shadow-sm'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]">
-                    {rule.active ? 'pause_circle' : 'play_circle'}
-                  </span>
-                  {rule.active ? 'Pausar' : 'Reanudar'}
-                </button>
-              </div>
+              {currentUser.permissions.canManageAutomations && (
+                <div className="flex items-center gap-2 shrink-0 self-end lg:self-center">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onNotify(
+                        `Reglas activas de "${rule.title}": frecuencia máxima 1 envío cada 15 días.`
+                      )
+                    }
+                    className="h-8 px-3 rounded-lg bg-surface-container-lowest text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high text-[12px] font-semibold transition-all flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      tune
+                    </span>
+                    Reglas
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onToggleAutomation(rule.id)}
+                    className={`h-8 px-3 rounded-lg text-[12px] font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+                      rule.active
+                        ? 'bg-surface-container-high hover:bg-surface-container-highest text-primary'
+                        : 'bg-secondary text-on-primary hover:bg-primary-container shadow-sm'
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[16px]">
+                      {rule.active ? 'pause_circle' : 'play_circle'}
+                    </span>
+                    {rule.active ? 'Pausar' : 'Reanudar'}
+                  </button>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -1180,30 +1206,32 @@ export const CampanasScreen: React.FC<CampanasScreenProps> = ({
           </span>
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenBudgetSimulator}
-          className="p-4 bg-surface-container-lowest rounded-xl flex items-center gap-3 shadow-sm hover:shadow-md transition-all text-left cursor-pointer"
-        >
-          <div className="w-10 h-10 rounded-lg bg-surface-container-low text-secondary flex items-center justify-center shrink-0">
-            <span className="material-symbols-outlined text-[24px]">
-              pie_chart
+        {currentUser.permissions.canManageAutomations && (
+          <button
+            type="button"
+            onClick={onOpenBudgetSimulator}
+            className="p-4 bg-surface-container-lowest rounded-xl flex items-center gap-3 shadow-sm hover:shadow-md transition-all text-left cursor-pointer"
+          >
+            <div className="w-10 h-10 rounded-lg bg-surface-container-low text-secondary flex items-center justify-center shrink-0">
+              <span className="material-symbols-outlined text-[24px]">
+                pie_chart
+              </span>
+            </div>
+            <div className="flex flex-col flex-1 min-w-0">
+              <h4 className="text-[13px] text-primary font-bold truncate">
+                Simulador de Presupuesto
+              </h4>
+              <p className="text-[12px] text-on-surface-variant truncate">
+                Calcula prospectos esperados
+              </p>
+            </div>
+            <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center text-primary shrink-0">
+              <span className="material-symbols-outlined text-[18px]">
+                calculate
+              </span>
             </span>
-          </div>
-          <div className="flex flex-col flex-1 min-w-0">
-            <h4 className="text-[13px] text-primary font-bold truncate">
-              Simulador de Presupuesto
-            </h4>
-            <p className="text-[12px] text-on-surface-variant truncate">
-              Calcula prospectos esperados
-            </p>
-          </div>
-          <span className="w-8 h-8 rounded-lg bg-surface-container-low flex items-center justify-center text-primary shrink-0">
-            <span className="material-symbols-outlined text-[18px]">
-              calculate
-            </span>
-          </span>
-        </button>
+          </button>
+        )}
 
         <button
           type="button"

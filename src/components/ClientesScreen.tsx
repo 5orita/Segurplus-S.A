@@ -5,6 +5,7 @@ import {
   ClientStatus,
   NavScreen,
   RamoType,
+  UserProfile,
 } from '../types/segurplus';
 import {
   normalizeText,
@@ -12,12 +13,19 @@ import {
   searchClientsByQuery,
 } from '../utils/clientSearch';
 import { ClientAvatar } from './ClientAvatar';
+import { NewBadge } from './NewBadge';
 
 interface ClientesScreenProps {
   clients: ClientRecord[];
+  currentUser: UserProfile;
   onNavigate: (screen: NavScreen, clientId?: string) => void;
   onOpenNewClient: () => void;
   onOpenTraceability: () => void;
+  onLogSensitiveAction: (
+    action: string,
+    detail: string,
+    sensitiveEntity: string
+  ) => void;
   onOpenChannelAction: (
     channel: 'WhatsApp' | 'Llamada VoIP' | 'Email',
     contactName: string,
@@ -29,9 +37,11 @@ interface ClientesScreenProps {
 
 export const ClientesScreen: React.FC<ClientesScreenProps> = ({
   clients,
+  currentUser,
   onNavigate,
   onOpenNewClient,
   onOpenTraceability,
+  onLogSensitiveAction,
   onOpenChannelAction,
   onOpenBrokerBotConfig,
   onNotify,
@@ -108,6 +118,10 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
   );
 
   const handleExportCSV = (format: 'CSV' | 'Excel') => {
+    if (!currentUser.permissions.canExportSensitiveData) {
+      onNotify('Tu perfil no tiene permisos para exportar cartera sensible.');
+      return;
+    }
     const header = [
       'Codigo',
       'Nombre',
@@ -141,8 +155,13 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    onLogSensitiveAction(
+      `Exportación masiva de directorio (${format})`,
+      `Se exportaron ${filteredClients.length} registros de clientes con RUT y contacto.`,
+      `Directorio completo (${filteredClients.length} registros)`
+    );
     onNotify(
-      `Exportación ${format} completada (${filteredClients.length} registros).`
+      `Exportación ${format} completada (${filteredClients.length} registros) y auditada.`
     );
   };
 
@@ -184,36 +203,43 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
 
         {/* Quick Primary Actions */}
         <div className="flex flex-wrap items-center gap-2 self-start md:self-end">
-          <button
-            type="button"
-            onClick={onOpenTraceability}
-            className="h-10 px-4 rounded-lg bg-secondary-fixed/40 text-secondary hover:bg-secondary-fixed transition-all flex items-center gap-1.5 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px]">
-              timeline
-            </span>
-            <span>Historial &amp; Trazabilidad</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportCSV('CSV')}
-            className="h-10 px-4 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container transition-all flex items-center gap-2 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-secondary">
-              file_download
-            </span>
-            <span>Exportar CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportCSV('Excel')}
-            className="h-10 px-4 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container transition-all flex items-center gap-2 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span className="material-symbols-outlined text-[18px] text-secondary">
-              table_view
-            </span>
-            <span>Excel</span>
-          </button>
+          {currentUser.permissions.canViewAuditLogs && (
+            <button
+              type="button"
+              onClick={onOpenTraceability}
+              className="h-10 px-4 rounded-lg bg-secondary-fixed/40 text-secondary hover:bg-secondary-fixed transition-all flex items-center gap-1.5 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                timeline
+              </span>
+              <span>Historial &amp; Trazabilidad</span>
+              <NewBadge />
+            </button>
+          )}
+          {currentUser.permissions.canExportSensitiveData && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleExportCSV('CSV')}
+                className="h-10 px-4 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container transition-all flex items-center gap-2 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px] text-secondary">
+                  file_download
+                </span>
+                <span>Exportar CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleExportCSV('Excel')}
+                className="h-10 px-4 rounded-lg bg-surface-container-low text-primary hover:bg-surface-container transition-all flex items-center gap-2 shadow-sm text-[12px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <span className="material-symbols-outlined text-[18px] text-secondary">
+                  table_view
+                </span>
+                <span>Excel</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={onOpenNewClient}
@@ -370,6 +396,7 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 flex-1 max-w-2xl">
               <div className="flex items-center gap-1 p-1 bg-surface-container-low rounded-xl shrink-0">
+                <NewBadge className="ml-1 mr-0.5" />
                 {(
                   [
                     { id: 'all', label: 'Todos' },
@@ -984,13 +1011,15 @@ export const ClientesScreen: React.FC<ClientesScreenProps> = ({
               <span className="text-xs text-inverse-primary">
                 Webhook: Activo
               </span>
-              <button
-                type="button"
-                onClick={onOpenBrokerBotConfig}
-                className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container hover:bg-secondary-fixed transition-colors text-[12px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
-              >
-                <span>Configurar Disparadores</span>
-              </button>
+              {currentUser.permissions.canManageAutomations && (
+                <button
+                  type="button"
+                  onClick={onOpenBrokerBotConfig}
+                  className="px-3 py-1.5 rounded-lg bg-secondary-container text-on-secondary-container hover:bg-secondary-fixed transition-colors text-[12px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+                >
+                  <span>Configurar Disparadores</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

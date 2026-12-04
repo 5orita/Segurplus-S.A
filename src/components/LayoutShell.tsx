@@ -5,12 +5,14 @@ import {
   NotificationItem,
   PeriodFilter,
   UrgencyBucket,
+  UserProfile,
 } from '../types/segurplus';
 import {
   SearchCriterion,
   searchClientsByQuery,
 } from '../utils/clientSearch';
 import { ClientAvatar } from './ClientAvatar';
+import { NewBadge } from './NewBadge';
 
 interface LayoutShellProps {
   activeScreen: NavScreen;
@@ -19,6 +21,9 @@ interface LayoutShellProps {
   onPeriodChange: (period: PeriodFilter) => void;
   clients: ClientRecord[];
   notifications: NotificationItem[];
+  currentUser: UserProfile;
+  allUsers: UserProfile[];
+  onSwitchUser: (userId: string) => void;
   onMarkAllRead: () => void;
   onAttendNotification: (notificationId: string) => void;
   onOpenAuditModal: () => void;
@@ -49,6 +54,9 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   onPeriodChange,
   clients,
   notifications,
+  currentUser,
+  allUsers,
+  onSwitchUser,
   onMarkAllRead,
   onAttendNotification,
   onOpenAuditModal,
@@ -63,9 +71,11 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const notifRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -74,6 +84,12 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
       }
       if (notifRef.current && !notifRef.current.contains(e.target as Node)) {
         setNotifOpen(false);
+      }
+      if (
+        profileRef.current &&
+        !profileRef.current.contains(e.target as Node)
+      ) {
+        setProfileMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -190,6 +206,7 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                   person_search
                 </span>
                 <span>Búsqueda Rápida</span>
+                <NewBadge />
               </span>
               <kbd className="font-code-num text-[10px] font-semibold text-secondary bg-surface-container-lowest px-1.5 py-0.5 rounded shadow-2xs">
                 ⌘K
@@ -342,16 +359,19 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                         );
                       })}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onNavigate('clientes');
-                        setSearchOpen(false);
-                      }}
-                      className="text-[11px] text-secondary hover:underline font-semibold whitespace-nowrap cursor-pointer"
-                    >
-                      Ver directorio
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <NewBadge />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onNavigate('clientes');
+                          setSearchOpen(false);
+                        }}
+                        className="text-[11px] text-secondary hover:underline font-semibold whitespace-nowrap cursor-pointer"
+                      >
+                        Ver directorio
+                      </button>
+                    </div>
                   </div>
 
                   <div className="px-3 py-1.5 bg-surface-container-low/40 text-[11px] font-semibold text-on-surface-variant flex items-center justify-between">
@@ -458,10 +478,13 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                 <div className="absolute right-0 top-11 w-96 max-w-[92vw] bg-surface-container-lowest rounded-xl shadow-xl border border-surface-container overflow-hidden z-50">
                   <div className="px-4 py-3 bg-surface-container-low flex items-center justify-between border-b border-surface-container">
                     <div>
-                      <span className="text-[12px] font-bold text-primary block">
-                        Alertas al Iniciar Sesión · PB-02 ({unreadCount})
-                      </span>
-                      <span className="text-[10px] text-on-surface-variant">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-[12px] font-bold text-primary">
+                          Alertas al Iniciar Sesión · PB-02 ({unreadCount})
+                        </span>
+                        <NewBadge />
+                      </div>
+                      <span className="text-[10px] text-on-surface-variant block mt-0.5">
                         Agrupadas por urgencia (7, 15 y 30 días)
                       </span>
                     </div>
@@ -592,16 +615,23 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
                     )}
                   </div>
                   <div className="px-4 py-2 bg-surface-container-low border-t border-surface-container flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotifOpen(false);
-                        onOpenAuditModal();
-                      }}
-                      className="text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
-                    >
-                      Ver Logs de Auditoría (PB-02 / PB-03)
-                    </button>
+                    {currentUser.permissions.canViewAuditLogs ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNotifOpen(false);
+                          onOpenAuditModal();
+                        }}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-secondary hover:underline cursor-pointer"
+                      >
+                        <span>Ver Logs de Auditoría (PB-02 / PB-03)</span>
+                        <NewBadge />
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-on-surface-variant">
+                        Gestión operativa de alertas
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -617,26 +647,92 @@ export const LayoutShell: React.FC<LayoutShellProps> = ({
               )}
             </div>
 
-            {/* User Profile */}
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard')}
-              className="flex items-center gap-2 pl-2 text-left cursor-pointer"
-            >
-              <div className="hidden sm:flex flex-col text-right">
-                <span className="text-[13px] text-on-surface font-semibold leading-tight">
-                  Valeria Solís
+            {/* User Profile & Role Switcher (RBAC) */}
+            <div className="relative" ref={profileRef}>
+              <button
+                type="button"
+                onClick={() => setProfileMenuOpen((prev) => !prev)}
+                aria-expanded={profileMenuOpen}
+                aria-label="Cambiar perfil y permisos de usuario"
+                className="flex items-center gap-2 pl-2 text-left cursor-pointer hover:opacity-90 transition-opacity"
+              >
+                <div className="hidden sm:flex flex-col text-right">
+                  <span className="text-[13px] text-on-surface font-semibold leading-tight">
+                    {currentUser.name}
+                  </span>
+                  <span className="text-[11px] text-on-surface-variant">
+                    {currentUser.roleLabel}
+                  </span>
+                </div>
+                <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
+                  <span className="material-symbols-outlined text-on-primary text-[18px]">
+                    {currentUser.role === 'admin'
+                      ? 'verified_user'
+                      : 'person'}
+                  </span>
+                </div>
+                <span className="material-symbols-outlined text-[16px] text-on-surface-variant">
+                  expand_more
                 </span>
-                <span className="text-[11px] text-on-surface-variant">
-                  Socia Directora &amp; Suscriptora
-                </span>
-              </div>
-              <div className="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-on-primary text-[18px]">
-                  person
-                </span>
-              </div>
-            </button>
+              </button>
+
+              {profileMenuOpen && (
+                <div className="absolute right-0 top-11 w-80 bg-surface-container-lowest rounded-xl shadow-xl border border-surface-container overflow-hidden z-50">
+                  <div className="px-4 py-3 bg-surface-container-low border-b border-surface-container">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-bold text-primary">
+                        Perfil &amp; Permisos RBAC
+                      </span>
+                      <NewBadge />
+                    </div>
+                    <p className="text-[11px] text-on-surface-variant mt-0.5">
+                      {currentUser.role === 'admin'
+                        ? 'Acceso completo a reglas, auditoría y exportaciones.'
+                        : 'Perfil sin permisos: opciones administrativas ocultas.'}
+                    </p>
+                  </div>
+                  <div className="divide-y divide-surface-container-low">
+                    {allUsers.map((usr) => {
+                      const active = usr.id === currentUser.id;
+                      return (
+                        <button
+                          key={usr.id}
+                          type="button"
+                          onClick={() => {
+                            onSwitchUser(usr.id);
+                            setProfileMenuOpen(false);
+                          }}
+                          className={`w-full px-4 py-3 text-left flex items-start justify-between gap-2 transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-secondary-fixed/25'
+                              : 'hover:bg-surface-container-low/60'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <p className="text-[12px] font-bold text-primary truncate">
+                              {usr.name}
+                            </p>
+                            <p className="text-[11px] text-on-surface-variant truncate">
+                              {usr.roleLabel}
+                            </p>
+                            <p className="text-[10px] text-secondary mt-0.5">
+                              {usr.role === 'admin'
+                                ? 'Ve reglas, auditoría, seguridad y exportaciones'
+                                : 'Solo consulta comercial, ficha y atención'}
+                            </p>
+                          </div>
+                          {active && (
+                            <span className="text-[10px] font-bold text-on-tertiary-container shrink-0">
+                              Activo
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </header>
 
